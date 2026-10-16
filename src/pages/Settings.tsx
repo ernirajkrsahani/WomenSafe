@@ -1,0 +1,305 @@
+import React, { useState } from 'react';
+import { 
+  Settings as SettingsIcon, 
+  Vibrate, 
+  Volume2, 
+  MessageSquare, 
+  ShieldAlert, 
+  Database, 
+  Trash2, 
+  Download, 
+  Check, 
+  Info,
+  Server
+} from 'lucide-react';
+import { UserPreferences, EmergencyContact } from '../types';
+import { Badge } from '../components/Badge';
+import { storageService } from '../services/storage';
+
+interface SettingsProps {
+  preferences: UserPreferences;
+  contacts: EmergencyContact[];
+  onUpdatePreferences: (updated: Partial<UserPreferences>) => void;
+  onRefreshAll: () => void;
+}
+
+export const Settings: React.FC<SettingsProps> = ({
+  preferences,
+  contacts,
+  onUpdatePreferences,
+  onRefreshAll,
+}) => {
+  const [template, setTemplate] = useState<string>(preferences.messageTemplate);
+  const [backendUrl, setBackendUrl] = useState<string>(preferences.backendRelayUrl || '');
+  const [saveSuccess, setSaveSuccess] = useState<boolean>(false);
+
+  const handleSaveTextTemplate = (e: React.FormEvent) => {
+    e.preventDefault();
+    onUpdatePreferences({
+      messageTemplate: template,
+      backendRelayUrl: backendUrl.trim() || undefined,
+    });
+    setSaveSuccess(true);
+    setTimeout(() => setSaveSuccess(false), 2500);
+  };
+
+  const handleClearAllData = () => {
+    if (window.confirm('CRITICAL ACTION: This will completely erase all stored emergency contacts, customized message templates, and alert logs from this browser. Proceed?')) {
+      storageService.wipeAllData();
+      onRefreshAll();
+      alert('All local SafeHer data has been wiped.');
+    }
+  };
+
+  const handleExportAll = () => {
+    const json = storageService.exportBackup();
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `safeher-full-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  // Capabilities detection
+  const hasMotion = typeof window !== 'undefined' && 'DeviceMotionEvent' in window;
+  const hasGeo = typeof navigator !== 'undefined' && 'geolocation' in navigator;
+  const hasVibrate = typeof navigator !== 'undefined' && 'vibrate' in navigator;
+  const hasAudio = typeof window !== 'undefined' && ('AudioContext' in window || 'webkitAudioContext' in window);
+
+  return (
+    <div className="max-w-4xl mx-auto space-y-6 pb-16">
+      {/* Title */}
+      <div>
+        <div className="flex items-center gap-2 mb-1">
+          <Badge icon={<SettingsIcon className="w-3.5 h-3.5" />}>
+            SYSTEM PREFERENCES
+          </Badge>
+        </div>
+        <h1 className="text-2xl sm:text-3xl font-bold text-[#18181b]">
+          Application Settings
+        </h1>
+        <p className="text-sm text-[#71717a] mt-0.5">
+          Configure sensor triggers, notification templates, hardware feedback, and privacy options.
+        </p>
+      </div>
+
+      {/* Form: Message Template */}
+      <div className="cream-card p-6">
+        <div className="flex items-center gap-3 mb-4">
+          <div className="cream-icon-container">
+            <MessageSquare className="w-5 h-5 text-[#cb4b39]" />
+          </div>
+          <div>
+            <h2 className="text-base font-bold text-[#18181b]">Emergency Alert Template</h2>
+            <p className="text-xs text-[#71717a]">
+              The default text injected into SMS and share sheets when SOS is triggered.
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={handleSaveTextTemplate} className="space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-[#18181b] mb-1">
+              Message Body (Include <code className="font-mono text-[#cb4b39]">{'{LOCATION}'}</code> where live GPS link should appear)
+            </label>
+            <textarea
+              rows={3}
+              value={template}
+              onChange={(e) => setTemplate(e.target.value)}
+              className="cream-input font-mono text-xs leading-relaxed"
+              required
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-[#18181b] mb-1">
+              Optional Cloud Relay / Webhook URL (For custom Twilio / SMS Server)
+            </label>
+            <div className="relative">
+              <input
+                type="url"
+                placeholder="https://api.yourdomain.com/emergency-relay"
+                value={backendUrl}
+                onChange={(e) => setBackendUrl(e.target.value)}
+                className="cream-input text-xs pl-8"
+              />
+              <Server className="w-3.5 h-3.5 text-[#71717a] absolute left-3 top-3.5" />
+            </div>
+            <span className="text-[11px] text-[#71717a] block mt-1">
+              Leave blank if using direct device SMS &amp; call links (Local Mode).
+            </span>
+          </div>
+
+          <div className="flex items-center justify-between pt-2">
+            {saveSuccess ? (
+              <span className="text-xs font-semibold text-[#cb4b39] flex items-center gap-1.5 font-mono">
+                <Check className="w-4 h-4" />
+                SETTINGS SAVED
+              </span>
+            ) : <span />}
+
+            <button type="submit" className="cream-btn-primary text-xs py-2 px-5">
+              Save Message Template
+            </button>
+          </div>
+        </form>
+      </div>
+
+      {/* Hardware Haptics & Audio */}
+      <div className="cream-card p-6">
+        <div className="flex items-center gap-3 mb-4">
+          <div className="cream-icon-container">
+            <Vibrate className="w-5 h-5 text-[#cb4b39]" />
+          </div>
+          <div>
+            <h2 className="text-base font-bold text-[#18181b]">Hardware Feedback &amp; Alerts</h2>
+            <p className="text-xs text-[#71717a]">
+              Toggle physical device motors and acoustic sirens.
+            </p>
+          </div>
+        </div>
+
+        <div className="space-y-4">
+          <div className="flex items-center justify-between p-3.5 bg-[#faf8f5] rounded-[12px] border border-[#f3e8e6]">
+            <div>
+              <div className="text-xs font-bold text-[#18181b]">Haptic Motor Vibration</div>
+              <div className="text-[11px] text-[#71717a]">Vibrate on shake detection and countdown timer</div>
+            </div>
+            <input
+              type="checkbox"
+              checked={preferences.vibrationEnabled}
+              onChange={(e) => onUpdatePreferences({ vibrationEnabled: e.target.checked })}
+              className="w-4 h-4 accent-[#cb4b39] cursor-pointer"
+            />
+          </div>
+
+          <div className="flex items-center justify-between p-3.5 bg-[#faf8f5] rounded-[12px] border border-[#f3e8e6]">
+            <div>
+              <div className="text-xs font-bold text-[#18181b]">Acoustic Siren Synthesizer</div>
+              <div className="text-[11px] text-[#71717a]">Synthesize high-frequency audible beacon during SOS alert</div>
+            </div>
+            <input
+              type="checkbox"
+              checked={preferences.audioBeaconEnabled}
+              onChange={(e) => onUpdatePreferences({ audioBeaconEnabled: e.target.checked })}
+              className="w-4 h-4 accent-[#cb4b39] cursor-pointer"
+            />
+          </div>
+
+          <div className="flex items-center justify-between p-3.5 bg-[#faf8f5] rounded-[12px] border border-[#f3e8e6]">
+            <div>
+              <div className="text-xs font-bold text-[#18181b]">Accelerometer Shake Gesture</div>
+              <div className="text-[11px] text-[#71717a]">Detect rapid physical shake to trigger 5s SOS countdown</div>
+            </div>
+            <input
+              type="checkbox"
+              checked={preferences.shakeEnabled}
+              onChange={(e) => onUpdatePreferences({ shakeEnabled: e.target.checked })}
+              className="w-4 h-4 accent-[#cb4b39] cursor-pointer"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Primary Guardian Designation */}
+      <div className="cream-card p-6">
+        <h2 className="text-base font-bold text-[#18181b] mb-1">Designated Primary Guardian</h2>
+        <p className="text-xs text-[#71717a] mb-4">
+          The first emergency contact dialed when pressing "Call Guardian".
+        </p>
+
+        {contacts.length === 0 ? (
+          <p className="text-xs text-[#71717a]">No contacts configured yet.</p>
+        ) : (
+          <select
+            value={contacts.find((c) => c.isPrimary)?.id || ''}
+            onChange={(e) => {
+              const selectedId = e.target.value;
+              const contact = contacts.find((c) => c.id === selectedId);
+              if (contact) {
+                storageService.updateContact({ ...contact, isPrimary: true });
+                onRefreshAll();
+              }
+            }}
+            className="cream-input bg-white cursor-pointer text-xs"
+          >
+            {contacts.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name} ({c.relationship}) — {c.phone}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+
+      {/* Device Capabilities Diagnostics */}
+      <div className="cream-card p-6">
+        <div className="flex items-center gap-2 mb-4">
+          <Info className="w-4 h-4 text-[#cb4b39]" />
+          <h2 className="text-base font-bold text-[#18181b]">Device Diagnostics &amp; Capabilities</h2>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
+          <div className="p-3 bg-[#faf8f5] rounded-[10px] border border-[#f3e8e6]">
+            <span className="text-[10px] text-[#71717a] block uppercase">Accelerometer</span>
+            <span className={hasMotion ? 'text-[#cb4b39] font-bold' : 'text-[#71717a]'}>
+              {hasMotion ? 'DETECTED' : 'UNSUPPORTED'}
+            </span>
+          </div>
+
+          <div className="p-3 bg-[#faf8f5] rounded-[10px] border border-[#f3e8e6]">
+            <span className="text-[10px] text-[#71717a] block uppercase">Geolocation GPS</span>
+            <span className={hasGeo ? 'text-[#cb4b39] font-bold' : 'text-[#71717a]'}>
+              {hasGeo ? 'AVAILABLE' : 'UNAVAILABLE'}
+            </span>
+          </div>
+
+          <div className="p-3 bg-[#faf8f5] rounded-[10px] border border-[#f3e8e6]">
+            <span className="text-[10px] text-[#71717a] block uppercase">Haptic Vibration</span>
+            <span className={hasVibrate ? 'text-[#cb4b39] font-bold' : 'text-[#71717a]'}>
+              {hasVibrate ? 'SUPPORTED' : 'OFF / NO MOTOR'}
+            </span>
+          </div>
+
+          <div className="p-3 bg-[#faf8f5] rounded-[10px] border border-[#f3e8e6]">
+            <span className="text-[10px] text-[#71717a] block uppercase">Web Audio Siren</span>
+            <span className={hasAudio ? 'text-[#cb4b39] font-bold' : 'text-[#71717a]'}>
+              {hasAudio ? 'ONLINE' : 'UNAVAILABLE'}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Danger Zone / Data Management */}
+      <div className="cream-card p-6 border-red-200">
+        <div className="flex items-center gap-2 mb-2 text-[#cb4b39]">
+          <Database className="w-4 h-4" />
+          <h2 className="text-base font-bold text-[#18181b]">Data Storage &amp; Privacy Controls</h2>
+        </div>
+        <p className="text-xs text-[#71717a] mb-4">
+          All data is stored purely client-side on this device. You can download an encrypted offline backup or completely purge your device record.
+        </p>
+
+        <div className="flex flex-col sm:flex-row gap-3">
+          <button
+            onClick={handleExportAll}
+            className="cream-btn-secondary text-xs py-2.5 px-4"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Export Full Data Backup (JSON)</span>
+          </button>
+
+          <button
+            onClick={handleClearAllData}
+            className="cream-btn-secondary text-xs py-2.5 px-4 text-[#cb4b39] hover:bg-[#fcedeb] border-[#f3e8e6]"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Purge All Local Data &amp; Reset</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
