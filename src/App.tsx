@@ -693,6 +693,10 @@ export const App: React.FC = () => {
       {/* First-Time Onboarding & Safety Protocol Modal */}
       <OnboardingModal
         isOpen={isOnboardingOpen}
+        onGrantPermissions={() => {
+          requestLocation();
+          void requestMotionPermission();
+        }}
         onClose={() => {
           try {
             localStorage.setItem('safeher_onboarding_seen', 'true');

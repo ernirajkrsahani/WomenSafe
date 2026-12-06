@@ -18,6 +18,12 @@ interface SafeHerNativePlugin {
     lastLng?: number;
   }) => Promise<{ synced: boolean }>;
   ensureMediaPermissions: () => Promise<{ granted: boolean }>;
+  requestCoreSafetyPermissions: () => Promise<{
+    granted: boolean;
+    smsGranted?: boolean;
+    mediaGranted?: boolean;
+  }>;
+  requestIgnoreBatteryOptimization: () => Promise<{ ignoring?: boolean; prompted?: boolean }>;
   startTorchStrobe: (options: { durationSeconds: number }) => Promise<{ started: boolean }>;
   stopTorchStrobe: () => Promise<{ stopped: boolean }>;
   sendDirectSms: (options: {
@@ -301,6 +307,55 @@ export const nativeBridge = {
     } catch {
       return false;
     }
+  },
+
+  async requestAllSafetyPermissions(): Promise<{
+    coreGranted: boolean;
+    notificationsGranted: boolean;
+    batteryPrompted: boolean;
+  }> {
+    if (!isNativePlatform()) {
+      const loc = await this.ensureLocationPermission();
+      return {
+        coreGranted: loc === 'granted',
+        notificationsGranted:
+          typeof Notification !== 'undefined' ? Notification.permission === 'granted' : false,
+        batteryPrompted: false,
+      };
+    }
+
+    let coreGranted = false;
+    let notificationsGranted = false;
+    let batteryPrompted = false;
+
+    try {
+      const res = await SafeHerNative.requestCoreSafetyPermissions();
+      coreGranted = Boolean(res?.granted);
+    } catch {
+      // Continue remaining prompts
+    }
+
+    try {
+      const notif = await LocalNotifications.requestPermissions();
+      notificationsGranted = notif.display === 'granted';
+    } catch {
+      // Ignore notification prompt failure
+    }
+
+    try {
+      await this.startBackgroundProtection();
+    } catch {
+      // Handled safely inside plugin
+    }
+
+    try {
+      const bat = await SafeHerNative.requestIgnoreBatteryOptimization();
+      batteryPrompted = Boolean(bat?.ignoring || bat?.prompted);
+    } catch {
+      // Ignore OEM settings errors
+    }
+
+    return { coreGranted, notificationsGranted, batteryPrompted };
   },
 
   async startTorchStrobe(durationSeconds = 6): Promise<boolean> {

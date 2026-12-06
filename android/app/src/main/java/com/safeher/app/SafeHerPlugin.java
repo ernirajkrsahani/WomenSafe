@@ -6,8 +6,12 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.telephony.SmsManager;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSArray;
@@ -31,6 +35,16 @@ import java.util.ArrayList;
         @Permission(
             alias = "media",
             strings = { Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO }
+        ),
+        @Permission(
+            alias = "allSafety",
+            strings = {
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION,
+                Manifest.permission.SEND_SMS,
+                Manifest.permission.CAMERA,
+                Manifest.permission.RECORD_AUDIO
+            }
         )
     }
 )
@@ -119,6 +133,62 @@ public class SafeHerPlugin extends Plugin {
         JSObject ret = new JSObject();
         ret.put("granted", getPermissionState("media") == PermissionState.GRANTED);
         call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void requestCoreSafetyPermissions(PluginCall call) {
+        if (getPermissionState("allSafety") == PermissionState.GRANTED) {
+            JSObject ret = new JSObject();
+            ret.put("granted", true);
+            call.resolve(ret);
+            return;
+        }
+        requestPermissionForAlias("allSafety", call, "allSafetyPermissionCallback");
+    }
+
+    @PermissionCallback
+    private void allSafetyPermissionCallback(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("granted", getPermissionState("allSafety") == PermissionState.GRANTED);
+        ret.put("smsGranted", getPermissionState("sms") == PermissionState.GRANTED);
+        ret.put("mediaGranted", getPermissionState("media") == PermissionState.GRANTED);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void requestIgnoreBatteryOptimization(PluginCall call) {
+        JSObject ret = new JSObject();
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            ret.put("ignoring", true);
+            call.resolve(ret);
+            return;
+        }
+        try {
+            Context ctx = getContext();
+            PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+            String pkg = ctx.getPackageName();
+            if (pm != null && pm.isIgnoringBatteryOptimizations(pkg)) {
+                ret.put("ignoring", true);
+                call.resolve(ret);
+                return;
+            }
+            Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+            intent.setData(Uri.parse("package:" + pkg));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(intent);
+            ret.put("prompted", true);
+            call.resolve(ret);
+        } catch (Throwable ex) {
+            try {
+                Intent fallback = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(fallback);
+                ret.put("prompted", true);
+            } catch (Throwable ignored) {
+                ret.put("prompted", false);
+            }
+            call.resolve(ret);
+        }
     }
 
     @PluginMethod
