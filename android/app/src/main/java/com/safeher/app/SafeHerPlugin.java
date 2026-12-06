@@ -3,6 +3,7 @@ package com.safeher.app;
 import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
 import android.os.Handler;
@@ -34,6 +35,7 @@ import java.util.ArrayList;
     }
 )
 public class SafeHerPlugin extends Plugin {
+    public static final String PREFS_NAME = "safeher_bg_prefs";
     private final Handler torchHandler = new Handler(Looper.getMainLooper());
     private Runnable torchRunnable = null;
     private String activeTorchCameraId = null;
@@ -58,6 +60,46 @@ public class SafeHerPlugin extends Plugin {
         getContext().stopService(serviceIntent);
         JSObject ret = new JSObject();
         ret.put("stopped", true);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void syncBackgroundConfig(PluginCall call) {
+        SharedPreferences prefs = getContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        SharedPreferences.Editor editor = prefs.edit();
+        JSObject data = call.getData();
+
+        if (data != null && data.has("shakeEnabled")) {
+            editor.putBoolean("shakeEnabled", Boolean.TRUE.equals(call.getBoolean("shakeEnabled", true)));
+        }
+        if (data != null && data.has("shakeSensitivity")) {
+            editor.putInt("shakeSensitivity", call.getInt("shakeSensitivity", 18));
+        }
+        if (data != null && data.has("senderName")) {
+            editor.putString("senderName", call.getString("senderName", "SafeHer User"));
+        }
+        if (data != null && data.has("messageTemplate")) {
+            editor.putString("messageTemplate", call.getString("messageTemplate", ""));
+        }
+        if (data != null && data.has("relayEndpoint")) {
+            editor.putString("relayEndpoint", call.getString("relayEndpoint", ""));
+        }
+        if (data != null && data.has("contacts")) {
+            JSArray arr = call.getArray("contacts");
+            editor.putString("contactsJson", arr != null ? arr.toString() : "[]");
+        }
+        if (data != null && data.has("lastLat") && data.has("lastLng")) {
+            Double lat = call.getDouble("lastLat");
+            Double lng = call.getDouble("lastLng");
+            if (lat != null && lng != null) {
+                editor.putString("lastLat", String.valueOf(lat));
+                editor.putString("lastLng", String.valueOf(lng));
+            }
+        }
+        editor.apply();
+
+        JSObject ret = new JSObject();
+        ret.put("synced", true);
         call.resolve(ret);
     }
 

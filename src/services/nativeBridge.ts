@@ -7,6 +7,16 @@ import { LocalNotifications } from '@capacitor/local-notifications';
 interface SafeHerNativePlugin {
   startProtectionService: () => Promise<{ started: boolean }>;
   stopProtectionService: () => Promise<{ stopped: boolean }>;
+  syncBackgroundConfig: (options: {
+    shakeEnabled?: boolean;
+    shakeSensitivity?: number;
+    senderName?: string;
+    messageTemplate?: string;
+    relayEndpoint?: string;
+    contacts?: Array<{ name: string; phone: string }>;
+    lastLat?: number;
+    lastLng?: number;
+  }) => Promise<{ synced: boolean }>;
   ensureMediaPermissions: () => Promise<{ granted: boolean }>;
   startTorchStrobe: (options: { durationSeconds: number }) => Promise<{ started: boolean }>;
   stopTorchStrobe: () => Promise<{ stopped: boolean }>;
@@ -242,6 +252,30 @@ export const nativeBridge = {
     try {
       const res = await SafeHerNative.stopProtectionService();
       return Boolean(res?.stopped);
+    } catch {
+      return false;
+    }
+  },
+
+  async syncBackgroundConfig(options: {
+    shakeEnabled?: boolean;
+    shakeSensitivity?: number;
+    senderName?: string;
+    messageTemplate?: string;
+    relayEndpoint?: string;
+    contacts?: Array<{ name: string; phone: string }>;
+    lastLat?: number | null;
+    lastLng?: number | null;
+  }): Promise<boolean> {
+    if (!isNativePlatform()) return false;
+    try {
+      const payload = {
+        ...options,
+        lastLat: options.lastLat ?? undefined,
+        lastLng: options.lastLng ?? undefined,
+      };
+      const res = await SafeHerNative.syncBackgroundConfig(payload);
+      return Boolean(res?.synced);
     } catch {
       return false;
     }

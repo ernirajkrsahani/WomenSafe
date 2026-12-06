@@ -212,6 +212,35 @@ export const App: React.FC = () => {
     };
   }, [preferences.shakeEnabled, handleTriggerSos]);
 
+  // Keep native Android background service synced with live contacts, settings, relay URL & last GPS
+  useEffect(() => {
+    if (!isNativePlatform()) return;
+    const activeContacts = contacts
+      .filter((c) => c.notifyOnSos)
+      .map((c) => ({ name: c.name, phone: c.phone }));
+    const relayEndpoint = emergencyService.resolveRelayEndpoint(preferences.backendRelayUrl) || '';
+
+    void nativeBridge.syncBackgroundConfig({
+      shakeEnabled: preferences.shakeEnabled,
+      shakeSensitivity: preferences.shakeSensitivity,
+      senderName: currentUser.name,
+      messageTemplate: preferences.messageTemplate,
+      relayEndpoint,
+      contacts: activeContacts,
+      lastLat: location.latitude,
+      lastLng: location.longitude,
+    });
+  }, [
+    contacts,
+    preferences.shakeEnabled,
+    preferences.shakeSensitivity,
+    preferences.messageTemplate,
+    preferences.backendRelayUrl,
+    currentUser.name,
+    location.latitude,
+    location.longitude,
+  ]);
+
   // Push continuous GPS breadcrumbs to active tracking session while moving
   useEffect(() => {
     const sessionId = activeTrackingSessionRef.current;
