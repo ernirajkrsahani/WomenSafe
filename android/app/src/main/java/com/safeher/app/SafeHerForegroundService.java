@@ -29,19 +29,24 @@ import android.os.VibratorManager;
 import android.telephony.SmsManager;
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 public class SafeHerForegroundService extends Service implements SensorEventListener {
     public static final String CHANNEL_ID = "safeher_protection_channel";
     public static final String ALERT_CHANNEL_ID = "safeher_emergency_alert_channel";
+    public static final String ACTION_CANCEL_ESCALATION = "com.safeher.app.CANCEL_ESCALATION";
     private static final int NOTIFICATION_ID = 1001;
     private static final int ALERT_NOTIFICATION_ID = 1002;
     private static final long COOLDOWN_MS = 12000L;
@@ -50,7 +55,9 @@ public class SafeHerForegroundService extends Service implements SensorEventList
     private SensorManager sensorManager;
     private Sensor accelerometer;
     private PowerManager.WakeLock wakeLock;
-    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(2);
+    private ScheduledFuture<?> tier2Task;
+    private ScheduledFuture<?> tier3TollFreeTask;
     private float lastX = 0f, lastY = 0f, lastZ = 0f;
     private boolean initialized = false;
     private long lastTriggerMs = 0L;
@@ -78,6 +85,13 @@ public class SafeHerForegroundService extends Service implements SensorEventList
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && ACTION_CANCEL_ESCALATION.equals(intent.getAction())) {
+            cancelPendingEscalations();
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancel(ALERT_NOTIFICATION_ID);
+            return START_STICKY;
+        }
+
         Intent openIntent = new Intent(this, MainActivity.class);
         openIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent pendingIntent = PendingIntent.getActivity(
@@ -118,6 +132,17 @@ public class SafeHerForegroundService extends Service implements SensorEventList
         return START_STICKY;
     }
 
+    private void cancelPendingEscalations() {
+        if (tier2Task != null) {
+            tier2Task.cancel(false);
+            tier2Task = null;
+        }
+        if (tier3TollFreeTask != null) {
+            tier3TollFreeTask.cancel(false);
+            tier3TollFreeTask = null;
+        }
+    }
+
     @Override
     public void onSensorChanged(SensorEvent event) {
         if (event.sensor.getType() != Sensor.TYPE_ACCELEROMETER) return;
@@ -152,7 +177,6 @@ public class SafeHerForegroundService extends Service implements SensorEventList
             return;
         }
 
-        // Instant trigger on strong 1st shake, OR auto-trigger if 1st was lighter & 2nd shake follows within 2.8s
         boolean triggered = false;
         if (magnitude >= primaryThreshold) {
             triggered = true;
@@ -172,11 +196,12 @@ public class SafeHerForegroundService extends Service implements SensorEventList
     }
 
     private void handleBackgroundShakeSos() {
-        // 1. Vibrate phone hardware immediately (works even when screen is locked/off!)
         vibrateEmergencyPattern();
+        cancelPendingEscalations();
 
-        // 2. Dispatch SMS + Online Relay in background thread WITHOUT needing app UI open
-        executor.execute(() -> {
+        final String alertId = "alt-bg-" + System.currentTimeMillis();
+
+        scheduler.execute(() -> {
             SharedPreferences prefs = getSharedPreferences(SafeHerPlugin.PREFS_NAME, Context.MODE_PRIVATE);
             String senderName = prefs.getString("senderName", "SafeHer User");
             String template = prefs.getString(
@@ -185,6 +210,10 @@ public class SafeHerForegroundService extends Service implements SensorEventList
             );
             String relayEndpoint = prefs.getString("relayEndpoint", "");
             String contactsJson = prefs.getString("contactsJson", "[]");
+            int escalationSeconds = Math.max(20, prefs.getInt("escalationIntervalSeconds", 60));
+            boolean autoRetry = prefs.getBoolean("autoEscalateSmsRetry", true);
+            boolean autoTollFree = prefs.getBoolean("autoEscalateTollFreeEnabled", false);
+            String tollFreeNumber = prefs.getString("tollFreeEmergencyNumber", "112");
 
             double[] coords = resolveBestLocation(prefs);
             String mapUrl = coords != null
@@ -194,18 +223,56 @@ public class SafeHerForegroundService extends Service implements SensorEventList
                 ? template.replace("{LOCATION}", mapUrl)
                 : template + "\nLocation: " + mapUrl;
 
-            // Send Direct Android SIM SMS in background (0 internet required)
+            // Tier 1 + Multi-Family Initial Broadcast
             sendBackgroundSimSms(contactsJson, fullMessage);
-
-            // Send HTTP Relay to Render / Telegram in background (if internet available)
             if (relayEndpoint != null && !relayEndpoint.isEmpty()) {
-                sendBackgroundRelay(relayEndpoint, senderName, fullMessage, contactsJson, coords, mapUrl);
+                sendBackgroundRelay(relayEndpoint, alertId, senderName, fullMessage, contactsJson, coords, mapUrl);
             }
 
-            postTriggeredNotification();
+            postTriggeredNotification(
+                "🚨 SafeHer Shake SOS Sent!",
+                "Sent to all family members. Auto-backup armed in " + escalationSeconds + "s."
+            );
+
+            // Tier 2/3 Backup Transfer if no family member acknowledges within escalationSeconds
+            if (autoRetry) {
+                tier2Task = scheduler.schedule(() -> {
+                    if (hasAnyGuardianResponded(relayEndpoint, alertId)) {
+                        cancelPendingEscalations();
+                        return;
+                    }
+                    String escalatedMsg =
+                        "[ESCALATED TIER 2 - NO FAMILY RESPONSE] Urgent help needed by " + senderName + ": " + mapUrl;
+                    sendBackgroundSimSms(contactsJson, escalatedMsg);
+                    if (relayEndpoint != null && !relayEndpoint.isEmpty()) {
+                        sendBackgroundRelay(relayEndpoint, alertId, senderName, escalatedMsg, contactsJson, coords, mapUrl);
+                    }
+                    postTriggeredNotification(
+                        "⚠ SafeHer Escalated to Backup Family!",
+                        "No family confirmation yet — re-sent urgent alert to all contacts."
+                    );
+                }, escalationSeconds, TimeUnit.SECONDS);
+            }
+
+            // Tier 3 Toll-Free (112 / 1091) Fallback if NO family responds after 2x timeout
+            if (autoTollFree && tollFreeNumber != null && !tollFreeNumber.isEmpty()) {
+                int tier3Delay = escalationSeconds * 2;
+                tier3TollFreeTask = scheduler.schedule(() -> {
+                    if (hasAnyGuardianResponded(relayEndpoint, alertId)) {
+                        return;
+                    }
+                    String policeMsg =
+                        "WOMEN SAFETY SOS (" + senderName + "): No family member responded. Location: " + mapUrl;
+                    sendSingleSimSms(tollFreeNumber, policeMsg);
+                    dialOrCallEmergency(tollFreeNumber);
+                    postTriggeredNotification(
+                        "🚨 Escalated to Toll-Free " + tollFreeNumber,
+                        "No family responded — contacted emergency helpline " + tollFreeNumber + "."
+                    );
+                }, tier3Delay, TimeUnit.SECONDS);
+            }
         });
 
-        // 3. Also attempt opening UI if device allows it (non-fatal if blocked while locked)
         try {
             Intent sosIntent = new Intent(this, MainActivity.class);
             sosIntent.setAction(Intent.ACTION_VIEW);
@@ -213,13 +280,55 @@ public class SafeHerForegroundService extends Service implements SensorEventList
             sosIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             startActivity(sosIntent);
         } catch (Throwable ignored) {
-            // Background SMS + Telegram + Vibration already fired!
+            // Background alert pipeline already running
         }
+    }
+
+    private boolean hasAnyGuardianResponded(String relayEndpoint, String alertId) {
+        if (relayEndpoint == null || relayEndpoint.isEmpty() || !relayEndpoint.contains("/api/")) {
+            return false;
+        }
+        HttpURLConnection conn = null;
+        try {
+            String base = relayEndpoint.substring(0, relayEndpoint.indexOf("/api/"));
+            URL url = new URL(base + "/api/respond/" + alertId);
+            conn = (HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(8000);
+            conn.setReadTimeout(8000);
+            if (conn.getResponseCode() != 200) return false;
+
+            BufferedReader reader = new BufferedReader(
+                new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8)
+            );
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null) sb.append(line);
+            reader.close();
+
+            JSONObject json = new JSONObject(sb.toString());
+            JSONArray acks = json.optJSONArray("acknowledgements");
+            if (acks != null) {
+                for (int i = 0; i < acks.length(); i++) {
+                    JSONObject item = acks.optJSONObject(i);
+                    if (item != null) {
+                        String action = item.optString("action", "");
+                        if ("coming".equals(action) || "call_me".equals(action)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+            return false;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+        return false;
     }
 
     private void vibrateEmergencyPattern() {
         try {
-            // Extended 7-pulse urgent SOS vibration pattern (~5 seconds total)
             long[] pattern = new long[]{
                 0, 500, 120, 500, 120, 500, 120, 600, 120, 600, 120, 700, 120, 800
             };
@@ -276,29 +385,56 @@ public class SafeHerForegroundService extends Service implements SensorEventList
         return null;
     }
 
+    private void sendSingleSimSms(String rawNumber, String message) {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+        try {
+            String num = rawNumber.replaceAll("[^\\d+]", "");
+            if (num.length() < 3) return;
+            SmsManager smsManager = SmsManager.getDefault();
+            ArrayList<String> parts = smsManager.divideMessage(message);
+            smsManager.sendMultipartTextMessage(num, null, parts, null, null);
+        } catch (Throwable ignored) {
+            // Ignore carrier error
+        }
+    }
+
     private void sendBackgroundSimSms(String contactsJson, String message) {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
             return;
         }
         try {
             JSONArray arr = new JSONArray(contactsJson);
-            SmsManager smsManager = SmsManager.getDefault();
-            ArrayList<String> parts = smsManager.divideMessage(message);
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject c = arr.optJSONObject(i);
-                if (c == null) continue;
-                String num = c.optString("phone", "").replaceAll("[^\\d+]", "");
-                if (num.length() >= 3) {
-                    smsManager.sendMultipartTextMessage(num, null, parts, null, null);
+                if (c != null) {
+                    sendSingleSimSms(c.optString("phone", ""), message);
                 }
             }
         } catch (Throwable ignored) {
-            // Ignore malformed contacts or carrier failure
+            // Ignore malformed contacts
+        }
+    }
+
+    private void dialOrCallEmergency(String phone) {
+        try {
+            String clean = phone.replaceAll("[^\\d+]", "");
+            if (clean.isEmpty()) return;
+            boolean hasCall =
+                ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED;
+            Intent intent = new Intent(hasCall ? Intent.ACTION_CALL : Intent.ACTION_DIAL);
+            intent.setData(Uri.parse("tel:" + clean));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+        } catch (Throwable ignored) {
+            // Best-effort emergency call
         }
     }
 
     private void sendBackgroundRelay(
         String relayEndpoint,
+        String alertId,
         String senderName,
         String message,
         String contactsJson,
@@ -328,6 +464,7 @@ public class SafeHerForegroundService extends Service implements SensorEventList
             }
 
             JSONObject body = new JSONObject();
+            body.put("alertId", alertId);
             body.put("senderName", senderName);
             body.put("message", message);
             body.put("recipients", recipients);
@@ -340,13 +477,13 @@ public class SafeHerForegroundService extends Service implements SensorEventList
             }
             conn.getResponseCode();
         } catch (Throwable ignored) {
-            // Offline or timeout; SIM SMS already ran
+            // Offline or timeout
         } finally {
             if (conn != null) conn.disconnect();
         }
     }
 
-    private void postTriggeredNotification() {
+    private void postTriggeredNotification(String title, String bodyText) {
         try {
             NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm == null) return;
@@ -359,18 +496,29 @@ public class SafeHerForegroundService extends Service implements SensorEventList
                 openIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
             );
+
+            Intent cancelIntent = new Intent(this, SafeHerForegroundService.class);
+            cancelIntent.setAction(ACTION_CANCEL_ESCALATION);
+            PendingIntent cancelPi = PendingIntent.getService(
+                this,
+                2,
+                cancelIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+            );
+
             Notification alert = new NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
-                .setContentTitle("🚨 SafeHer Shake SOS Sent!")
-                .setContentText("Background emergency SMS & online alert dispatched.")
+                .setContentTitle(title)
+                .setContentText(bodyText)
                 .setSmallIcon(R.drawable.ic_safeher_notif)
                 .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setCategory(NotificationCompat.CATEGORY_ALARM)
                 .setAutoCancel(true)
                 .setContentIntent(pi)
+                .addAction(0, "I Am Safe (Stop Escalation)", cancelPi)
                 .build();
             nm.notify(ALERT_NOTIFICATION_ID, alert);
         } catch (Throwable ignored) {
-            // Ignore notification permission denial
+            // Ignore notification error
         }
     }
 
@@ -405,6 +553,7 @@ public class SafeHerForegroundService extends Service implements SensorEventList
 
     @Override
     public void onDestroy() {
+        cancelPendingEscalations();
         if (sensorManager != null) {
             sensorManager.unregisterListener(this);
         }
@@ -415,7 +564,7 @@ public class SafeHerForegroundService extends Service implements SensorEventList
                 // Ignore
             }
         }
-        executor.shutdownNow();
+        scheduler.shutdownNow();
         super.onDestroy();
     }
 

@@ -229,6 +229,10 @@ export const App: React.FC = () => {
       contacts: activeContacts,
       lastLat: location.latitude,
       lastLng: location.longitude,
+      escalationIntervalSeconds: preferences.escalationIntervalSeconds || 60,
+      autoEscalateSmsRetry: preferences.autoEscalateSmsRetry !== false,
+      autoEscalateTollFreeEnabled: Boolean(preferences.autoEscalateTollFreeEnabled),
+      tollFreeEmergencyNumber: preferences.tollFreeEmergencyNumber || '112',
     });
   }, [
     contacts,
@@ -236,6 +240,10 @@ export const App: React.FC = () => {
     preferences.shakeSensitivity,
     preferences.messageTemplate,
     preferences.backendRelayUrl,
+    preferences.escalationIntervalSeconds,
+    preferences.autoEscalateSmsRetry,
+    preferences.autoEscalateTollFreeEnabled,
+    preferences.tollFreeEmergencyNumber,
     currentUser.name,
     location.latitude,
     location.longitude,

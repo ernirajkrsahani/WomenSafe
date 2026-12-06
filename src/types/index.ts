@@ -227,6 +227,9 @@ export interface UserPreferences {
   primaryGuardianId: string | null;
   backendRelayUrl?: string;
   escalationIntervalSeconds?: number;
+  autoEscalateSmsRetry?: boolean;
+  autoEscalateTollFreeEnabled?: boolean;
+  tollFreeEmergencyNumber?: string;
   journeyCheckInIntervalMinutes?: number;
   silentSosMode?: boolean;
   evidenceCaptureEnabled?: boolean;

@@ -24,11 +24,13 @@ import { Badge } from './Badge';
 interface GuardianResponsePanelProps {
   alert: AlertRecord;
   onUpdateAlert: (updated: AlertRecord) => void;
+  onEscalated?: (escalated: AlertRecord) => void;
 }
 
 export const GuardianResponsePanel: React.FC<GuardianResponsePanelProps> = ({
   alert,
   onUpdateAlert,
+  onEscalated,
 }) => {
   const timeoutLimit = alert.escalationTimeoutSeconds || 60;
   const [secondsToEscalate, setSecondsToEscalate] = useState<number>(timeoutLimit);
@@ -56,6 +58,7 @@ export const GuardianResponsePanel: React.FC<GuardianResponsePanelProps> = ({
             'timeout_unacknowledged'
           );
           onUpdateAlert(escalated);
+          onEscalated?.(escalated);
           return timeoutLimit;
         }
         return prev - 1;
@@ -87,6 +90,7 @@ export const GuardianResponsePanel: React.FC<GuardianResponsePanelProps> = ({
   const handleManualEscalate = () => {
     const updated = guardianCoordinationService.escalateToNextTier(alert, 'manual_escalation');
     onUpdateAlert(updated);
+    onEscalated?.(updated);
   };
 
   const handleResolve = () => {

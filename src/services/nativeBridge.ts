@@ -16,7 +16,12 @@ interface SafeHerNativePlugin {
     contacts?: Array<{ name: string; phone: string }>;
     lastLat?: number;
     lastLng?: number;
+    escalationIntervalSeconds?: number;
+    autoEscalateSmsRetry?: boolean;
+    autoEscalateTollFreeEnabled?: boolean;
+    tollFreeEmergencyNumber?: string;
   }) => Promise<{ synced: boolean }>;
+  placeDirectCall: (options: { phone: string }) => Promise<{ placed: boolean; directCall?: boolean }>;
   ensureMediaPermissions: () => Promise<{ granted: boolean }>;
   requestCoreSafetyPermissions: () => Promise<{
     granted: boolean;
@@ -285,6 +290,10 @@ export const nativeBridge = {
     contacts?: Array<{ name: string; phone: string }>;
     lastLat?: number | null;
     lastLng?: number | null;
+    escalationIntervalSeconds?: number;
+    autoEscalateSmsRetry?: boolean;
+    autoEscalateTollFreeEnabled?: boolean;
+    tollFreeEmergencyNumber?: string;
   }): Promise<boolean> {
     if (!isNativePlatform()) return false;
     try {
@@ -298,6 +307,24 @@ export const nativeBridge = {
     } catch {
       return false;
     }
+  },
+
+  async placeDirectCall(phone: string): Promise<boolean> {
+    const clean = phone.replace(/[^\d+]/g, '');
+    if (!clean) return false;
+    if (isNativePlatform()) {
+      try {
+        const res = await SafeHerNative.placeDirectCall({ phone: clean });
+        return Boolean(res?.placed);
+      } catch {
+        return false;
+      }
+    }
+    if (typeof window !== 'undefined') {
+      window.location.href = `tel:${clean}`;
+      return true;
+    }
+    return false;
   },
 
   async sendDirectSms(

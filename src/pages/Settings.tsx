@@ -512,6 +512,67 @@ export const Settings: React.FC<SettingsProps> = ({
             </select>
           </div>
         </div>
+
+        <div className="space-y-3 pt-2 border-t border-[#f3e8e6]">
+          <div className="flex items-center justify-between p-3.5 bg-[#faf8f5] rounded-[12px] border border-[#f3e8e6]">
+            <div>
+              <div className="text-xs font-bold text-[#18181b]">
+                Auto-Transfer &amp; Re-Alert Backup Family Members
+              </div>
+              <div className="text-[11px] text-[#71717a]">
+                If Tier 1 guardian misses alert, re-send urgent SMS &amp; Telegram to Tier 2/3 family members after timeout
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              aria-label="Toggle Auto-Transfer Backup Family Members"
+              checked={preferences.autoEscalateSmsRetry !== false}
+              onChange={(e) => onUpdatePreferences({ autoEscalateSmsRetry: e.target.checked })}
+              className="w-4 h-4 accent-[#cb4b39] cursor-pointer"
+            />
+          </div>
+
+          <div className="p-3.5 bg-[#faf8f5] rounded-[12px] border border-[#f3e8e6] space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-xs font-bold text-[#18181b]">
+                  Auto-Escalate to Toll-Free Police / Helpline (112 / 1091)
+                </div>
+                <div className="text-[11px] text-[#71717a]">
+                  If NO family member responds by Tier 3 timeout, automatically SMS &amp; dial Toll-Free emergency helpline
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                aria-label="Toggle Auto-Escalate Toll-Free Helpline"
+                checked={Boolean(preferences.autoEscalateTollFreeEnabled)}
+                onChange={(e) =>
+                  onUpdatePreferences({ autoEscalateTollFreeEnabled: e.target.checked })
+                }
+                className="w-4 h-4 accent-[#cb4b39] cursor-pointer"
+              />
+            </div>
+
+            {preferences.autoEscalateTollFreeEnabled && (
+              <div>
+                <label className="text-[10px] font-mono text-[#71717a] block mb-1">
+                  TOLL-FREE FALLBACK NUMBER
+                </label>
+                <select
+                  value={preferences.tollFreeEmergencyNumber || '112'}
+                  onChange={(e) =>
+                    onUpdatePreferences({ tollFreeEmergencyNumber: e.target.value })
+                  }
+                  className="cream-input bg-white text-xs py-1.5"
+                >
+                  <option value="112">112 — National Emergency Police / ERSS</option>
+                  <option value="1091">1091 — National Women Helpline</option>
+                  <option value="1090">1090 — Women Power Line</option>
+                </select>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
 
       {/* Device Capabilities Diagnostics */}

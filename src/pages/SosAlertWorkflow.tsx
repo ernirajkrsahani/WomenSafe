@@ -17,6 +17,7 @@ import { GuardianResponsePanel } from '../components/GuardianResponsePanel';
 import { IncidentTimeline } from '../components/IncidentTimeline';
 import { emergencyService } from '../services/emergency';
 import { guardianCoordinationService } from '../services/guardianCoordination';
+import { nativeBridge } from '../services/nativeBridge';
 import { storageService } from '../services/storage';
 import { buildOfflineSosPacket, broadcastPeerSos } from '../services/peerRelay';
 import { getTranslator } from '../i18n/translations';
@@ -91,6 +92,49 @@ export const SosAlertWorkflow: React.FC<SosAlertWorkflowProps> = ({
     storageService.updateAlert(updated);
     setLatestAlert(updated);
     onAlertRecorded();
+  };
+
+  const handleRealEscalationDispatch = async (escalated: AlertRecord) => {
+    if (escalated.isTest) return;
+    const tier = escalated.activeEscalationTier || 2;
+    const escalationMsg = `[ESCALATED TIER ${tier} — NO GUARDIAN RESPONSE] ${preparedMessage}`;
+
+    if (preferences.autoEscalateSmsRetry !== false && recipientPhones.length > 0) {
+      await nativeBridge.sendDirectSms(recipientPhones, escalationMsg);
+      const relayUrl = emergencyService.resolveRelayEndpoint(preferences.backendRelayUrl);
+      if (relayUrl) {
+        void emergencyService.dispatchBackendRelay({
+          endpoint: relayUrl,
+          alertId: escalated.id,
+          senderName: storageService.getUserProfile().name,
+          message: escalationMsg,
+          recipients: activeRecipients.map((c) => ({
+            name: c.name,
+            phone: c.phone,
+            isPrimary: c.isPrimary,
+          })),
+          location: {
+            latitude: location.latitude,
+            longitude: location.longitude,
+            accuracy: location.accuracy,
+            mapUrl: location.mapUrl,
+          },
+          isTest: false,
+        });
+      }
+      setLastActionStatus(
+        `Tier ${tier} backup transfer dispatched to ${activeRecipients.length} family guardians.`
+      );
+    }
+
+    if (tier >= 3 && preferences.autoEscalateTollFreeEnabled) {
+      const tollFree = preferences.tollFreeEmergencyNumber || '112';
+      await nativeBridge.sendDirectSms([tollFree], escalationMsg);
+      await nativeBridge.placeDirectCall(tollFree);
+      setLastActionStatus(
+        `No family responded by Tier 3 — escalated automatically to Toll-Free ${tollFree}!`
+      );
+    }
   };
 
   // Prepare interpolated emergency message
@@ -471,6 +515,9 @@ export const SosAlertWorkflow: React.FC<SosAlertWorkflowProps> = ({
           <GuardianResponsePanel
             alert={latestAlert}
             onUpdateAlert={handleUpdateCoordinatedAlert}
+            onEscalated={(escalated) => {
+              void handleRealEscalationDispatch(escalated);
+            }}
           />
           <IncidentTimeline alert={latestAlert} />
         </div>

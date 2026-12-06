@@ -4,6 +4,7 @@ import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
 import android.net.Uri;
@@ -42,6 +43,7 @@ import java.util.ArrayList;
                 Manifest.permission.ACCESS_FINE_LOCATION,
                 Manifest.permission.ACCESS_COARSE_LOCATION,
                 Manifest.permission.SEND_SMS,
+                Manifest.permission.CALL_PHONE,
                 Manifest.permission.CAMERA,
                 Manifest.permission.RECORD_AUDIO
             }
@@ -110,10 +112,48 @@ public class SafeHerPlugin extends Plugin {
                 editor.putString("lastLng", String.valueOf(lng));
             }
         }
+        if (data != null && data.has("escalationIntervalSeconds")) {
+            editor.putInt("escalationIntervalSeconds", Math.max(20, call.getInt("escalationIntervalSeconds", 60)));
+        }
+        if (data != null && data.has("autoEscalateSmsRetry")) {
+            editor.putBoolean("autoEscalateSmsRetry", Boolean.TRUE.equals(call.getBoolean("autoEscalateSmsRetry", true)));
+        }
+        if (data != null && data.has("autoEscalateTollFreeEnabled")) {
+            editor.putBoolean("autoEscalateTollFreeEnabled", Boolean.TRUE.equals(call.getBoolean("autoEscalateTollFreeEnabled", false)));
+        }
+        if (data != null && data.has("tollFreeEmergencyNumber")) {
+            editor.putString("tollFreeEmergencyNumber", call.getString("tollFreeEmergencyNumber", "112"));
+        }
         editor.apply();
 
         JSObject ret = new JSObject();
         ret.put("synced", true);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void placeDirectCall(PluginCall call) {
+        String phone = call.getString("phone", "");
+        String cleanPhone = phone != null ? phone.replaceAll("[^\\d+]", "") : "";
+        if (cleanPhone.isEmpty()) {
+            call.reject("Valid phone number is required.");
+            return;
+        }
+        JSObject ret = new JSObject();
+        try {
+            boolean hasCallPerm =
+                ContextCompat.checkSelfPermission(getContext(), Manifest.permission.CALL_PHONE) ==
+                PackageManager.PERMISSION_GRANTED;
+            Intent intent = new Intent(hasCallPerm ? Intent.ACTION_CALL : Intent.ACTION_DIAL);
+            intent.setData(Uri.parse("tel:" + cleanPhone));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(intent);
+            ret.put("placed", true);
+            ret.put("directCall", hasCallPerm);
+        } catch (Throwable ex) {
+            ret.put("placed", false);
+            ret.put("error", ex.getMessage());
+        }
         call.resolve(ret);
     }
 
