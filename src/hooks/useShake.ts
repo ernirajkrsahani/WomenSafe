@@ -20,6 +20,7 @@ export function useShake({
   const [isListening, setIsListening] = useState<boolean>(false);
 
   const lastShakeRef = useRef<number>(0);
+  const firstModerateShakeRef = useRef<number>(0);
   const lastAccRef = useRef<{ x: number; y: number; z: number }>({ x: 0, y: 0, z: 0 });
   const onShakeRef = useRef(onShake);
   onShakeRef.current = onShake;
@@ -98,8 +99,24 @@ export function useShake({
       lastAccRef.current = { x: acc.x, y: acc.y, z: acc.z };
 
       const now = Date.now();
-      if (magnitude >= sensitivity && (now - lastShakeRef.current > cooldownMs)) {
+      if (now - lastShakeRef.current <= cooldownMs) return;
+
+      const moderateThreshold = sensitivity * 0.65;
+      let shouldTrigger = false;
+      if (magnitude >= sensitivity) {
+        shouldTrigger = true;
+      } else if (magnitude >= moderateThreshold) {
+        const prev = firstModerateShakeRef.current;
+        if (prev > 0 && now - prev <= 2800 && now - prev >= 180) {
+          shouldTrigger = true;
+        } else {
+          firstModerateShakeRef.current = now;
+        }
+      }
+
+      if (shouldTrigger) {
         lastShakeRef.current = now;
+        firstModerateShakeRef.current = 0;
         setLastShakeTime(now);
         onShakeRef.current();
       }

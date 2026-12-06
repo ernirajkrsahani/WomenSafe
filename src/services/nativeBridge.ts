@@ -194,8 +194,21 @@ export const nativeBridge = {
   async vibrate(pattern: number[] = [400, 150, 400, 150, 800]): Promise<boolean> {
     if (isNativePlatform()) {
       try {
-        await Haptics.vibrate({ duration: pattern[0] || 500 });
-        await Haptics.impact({ style: ImpactStyle.Heavy });
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          navigator.vibrate(pattern);
+        }
+        // Pulse Capacitor Haptics cleanly across multi-step patterns
+        void (async () => {
+          for (let i = 0; i < pattern.length; i += 2) {
+            const onMs = Math.max(100, pattern[i] || 400);
+            const offMs = pattern[i + 1] || 120;
+            await Haptics.vibrate({ duration: onMs });
+            await Haptics.impact({ style: ImpactStyle.Heavy });
+            if (i + 2 < pattern.length) {
+              await new Promise((r) => setTimeout(r, onMs + offMs));
+            }
+          }
+        })();
         return true;
       } catch {
         // Fallback to web vibrate below

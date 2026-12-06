@@ -45,6 +45,7 @@ public class SafeHerForegroundService extends Service implements SensorEventList
     private static final int NOTIFICATION_ID = 1001;
     private static final int ALERT_NOTIFICATION_ID = 1002;
     private static final long COOLDOWN_MS = 12000L;
+    private static final long SECOND_SHAKE_WINDOW_MS = 2800L;
 
     private SensorManager sensorManager;
     private Sensor accelerometer;
@@ -53,6 +54,7 @@ public class SafeHerForegroundService extends Service implements SensorEventList
     private float lastX = 0f, lastY = 0f, lastZ = 0f;
     private boolean initialized = false;
     private long lastTriggerMs = 0L;
+    private long firstShakeMs = 0L;
 
     @Override
     public void onCreate() {
@@ -142,11 +144,29 @@ public class SafeHerForegroundService extends Service implements SensorEventList
         double magnitude = Math.sqrt(dx * dx + dy * dy + dz * dz);
         SharedPreferences prefs = getSharedPreferences(SafeHerPlugin.PREFS_NAME, Context.MODE_PRIVATE);
         int savedSensitivity = prefs.getInt("shakeSensitivity", 18);
-        float threshold = Math.max(15.0f, savedSensitivity * 1.15f);
+        float primaryThreshold = Math.max(15.0f, savedSensitivity * 1.15f);
+        float moderateThreshold = primaryThreshold * 0.65f;
 
         long now = System.currentTimeMillis();
-        if (magnitude >= threshold && (now - lastTriggerMs) > COOLDOWN_MS) {
+        if ((now - lastTriggerMs) <= COOLDOWN_MS) {
+            return;
+        }
+
+        // Instant trigger on strong 1st shake, OR auto-trigger if 1st was lighter & 2nd shake follows within 2.8s
+        boolean triggered = false;
+        if (magnitude >= primaryThreshold) {
+            triggered = true;
+        } else if (magnitude >= moderateThreshold) {
+            if (firstShakeMs > 0L && (now - firstShakeMs) <= SECOND_SHAKE_WINDOW_MS && (now - firstShakeMs) >= 180L) {
+                triggered = true;
+            } else {
+                firstShakeMs = now;
+            }
+        }
+
+        if (triggered) {
             lastTriggerMs = now;
+            firstShakeMs = 0L;
             handleBackgroundShakeSos();
         }
     }
@@ -199,7 +219,10 @@ public class SafeHerForegroundService extends Service implements SensorEventList
 
     private void vibrateEmergencyPattern() {
         try {
-            long[] pattern = new long[]{ 0, 500, 150, 500, 150, 800 };
+            // Extended 7-pulse urgent SOS vibration pattern (~5 seconds total)
+            long[] pattern = new long[]{
+                0, 500, 120, 500, 120, 500, 120, 600, 120, 600, 120, 700, 120, 800
+            };
             Vibrator vibrator = null;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);

@@ -51,7 +51,7 @@ export const SosModal: React.FC<SosModalProps> = ({
     setSecondsLeft(countdownSeconds);
 
     if (vibrationEnabled && !silentSosMode) {
-      emergencyService.triggerVibration([300, 100, 300]);
+      emergencyService.triggerVibration([450, 120, 450, 120, 500, 120, 600]);
     }
     let stopAudio: (() => void) | null = null;
     if (audioBeaconEnabled && !isTestMode && !silentSosMode) {
