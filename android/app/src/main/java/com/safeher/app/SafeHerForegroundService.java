@@ -52,12 +52,25 @@ public class SafeHerForegroundService extends Service implements SensorEventList
         Notification notification = new NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("SafeHer Protection Active")
             .setContentText("Background shake-to-SOS monitoring is armed.")
-            .setSmallIcon(R.drawable.ic_safeher_shield_fg)
+            .setSmallIcon(R.drawable.ic_safeher_notif)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
             .build();
 
-        startForeground(NOTIFICATION_ID, notification);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                );
+            } else {
+                startForeground(NOTIFICATION_ID, notification);
+            }
+        } catch (Throwable ignored) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
 
         if (sensorManager != null && accelerometer != null) {
             sensorManager.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_NORMAL);

@@ -40,10 +40,15 @@ public class SafeHerPlugin extends Plugin {
 
     @PluginMethod
     public void startProtectionService(PluginCall call) {
-        Intent serviceIntent = new Intent(getContext(), SafeHerForegroundService.class);
-        ContextCompat.startForegroundService(getContext(), serviceIntent);
         JSObject ret = new JSObject();
-        ret.put("started", true);
+        try {
+            Intent serviceIntent = new Intent(getContext(), SafeHerForegroundService.class);
+            ContextCompat.startForegroundService(getContext(), serviceIntent);
+            ret.put("started", true);
+        } catch (Throwable ex) {
+            ret.put("started", false);
+            ret.put("error", ex.getMessage());
+        }
         call.resolve(ret);
     }
 
