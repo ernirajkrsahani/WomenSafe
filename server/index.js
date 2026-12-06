@@ -6,6 +6,7 @@ import dotenv from 'dotenv';
 import {
   detectConfiguredProvider,
   dispatchSmsRelay,
+  isTelegramConfigured,
   isWhatsAppConfigured,
   isVoiceCallConfigured,
 } from './smsRelay.js';
@@ -29,17 +30,29 @@ export function createApp(options = {}) {
   app.use(cors());
   app.use(express.json({ limit: '2mb' }));
 
+  app.get('/', (_req, res) => {
+    res.json({
+      ok: true,
+      service: 'SafeHer Emergency Relay Server',
+      status: 'running',
+      healthEndpoint: '/health',
+      webAppUrl: (process.env.PUBLIC_APP_URL || '').replace(/\/+$/, '') || undefined,
+    });
+  });
+
   app.get('/health', (_req, res) => {
     const provider = detectConfiguredProvider(process.env);
     const whatsappReady = isWhatsAppConfigured(process.env);
+    const telegramReady = isTelegramConfigured(process.env);
     const voiceCallReady = isVoiceCallConfigured(process.env);
     res.json({
       ok: true,
       service: 'safeher-emergency-relay',
       smsProvider: provider,
       whatsappReady,
+      telegramReady,
       voiceCallReady,
-      autoSmsReady: provider !== 'none' || whatsappReady,
+      autoSmsReady: provider !== 'none' || whatsappReady || telegramReady,
       timestamp: new Date().toISOString(),
     });
   });
