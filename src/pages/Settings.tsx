@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Settings as SettingsIcon, 
   Vibrate, 
@@ -10,17 +10,21 @@ import {
   Download, 
   Check, 
   Info,
-  Server
+  Server,
+  Radio,
+  Shield
 } from 'lucide-react';
 import { UserPreferences, EmergencyContact } from '../types';
 import { Badge } from '../components/Badge';
 import { storageService } from '../services/storage';
+import { getTranslator } from '../i18n/translations';
 
 interface SettingsProps {
   preferences: UserPreferences;
   contacts: EmergencyContact[];
   onUpdatePreferences: (updated: Partial<UserPreferences>) => void;
   onRefreshAll: () => void;
+  onOpenOnboarding?: () => void;
 }
 
 export const Settings: React.FC<SettingsProps> = ({
@@ -28,10 +32,16 @@ export const Settings: React.FC<SettingsProps> = ({
   contacts,
   onUpdatePreferences,
   onRefreshAll,
+  onOpenOnboarding,
 }) => {
   const [template, setTemplate] = useState<string>(preferences.messageTemplate);
   const [backendUrl, setBackendUrl] = useState<string>(preferences.backendRelayUrl || '');
   const [saveSuccess, setSaveSuccess] = useState<boolean>(false);
+
+  useEffect(() => {
+    setTemplate(preferences.messageTemplate);
+    setBackendUrl(preferences.backendRelayUrl || '');
+  }, [preferences.messageTemplate, preferences.backendRelayUrl]);
 
   const handleSaveTextTemplate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -68,6 +78,8 @@ export const Settings: React.FC<SettingsProps> = ({
   const hasVibrate = typeof navigator !== 'undefined' && 'vibrate' in navigator;
   const hasAudio = typeof window !== 'undefined' && ('AudioContext' in window || 'webkitAudioContext' in window);
 
+  const t = getTranslator(preferences.language || 'en');
+
   return (
     <div className="max-w-4xl mx-auto space-y-6 pb-16">
       {/* Title */}
@@ -78,10 +90,10 @@ export const Settings: React.FC<SettingsProps> = ({
           </Badge>
         </div>
         <h1 className="text-2xl sm:text-3xl font-bold text-[#18181b]">
-          Application Settings
+          {t.pages.settingsTitle}
         </h1>
         <p className="text-sm text-[#71717a] mt-0.5">
-          Configure sensor triggers, notification templates, hardware feedback, and privacy options.
+          {t.pages.settingsSubtitle}
         </p>
       </div>
 
@@ -200,6 +212,214 @@ export const Settings: React.FC<SettingsProps> = ({
               className="w-4 h-4 accent-[#cb4b39] cursor-pointer"
             />
           </div>
+
+          <div className="flex items-center justify-between p-3.5 bg-[#faf8f5] rounded-[12px] border border-[#f3e8e6]">
+            <div>
+              <div className="text-xs font-bold text-[#18181b]">Silent / Discreet SOS Mode</div>
+              <div className="text-[11px] text-[#71717a]">Suppress siren and vibration when dispatching SOS quietly</div>
+            </div>
+            <input
+              type="checkbox"
+              checked={Boolean(preferences.silentSosMode)}
+              onChange={(e) => onUpdatePreferences({ silentSosMode: e.target.checked })}
+              className="w-4 h-4 accent-[#cb4b39] cursor-pointer"
+            />
+          </div>
+
+          <div className="flex items-center justify-between p-3.5 bg-[#faf8f5] rounded-[12px] border border-[#f3e8e6]">
+            <div>
+              <div className="text-xs font-bold text-[#18181b]">Ambient Audio Evidence Capture</div>
+              <div className="text-[11px] text-[#71717a]">Record a 10-second microphone clip automatically on real SOS</div>
+            </div>
+            <input
+              type="checkbox"
+              checked={preferences.evidenceCaptureEnabled !== false}
+              onChange={(e) => onUpdatePreferences({ evidenceCaptureEnabled: e.target.checked })}
+              className="w-4 h-4 accent-[#cb4b39] cursor-pointer"
+            />
+          </div>
+
+          <div className="flex items-center justify-between p-3.5 bg-[#faf8f5] rounded-[12px] border border-[#f3e8e6]">
+            <div>
+              <div className="text-xs font-bold text-[#18181b]">App Language / भाषा</div>
+              <div className="text-[11px] text-[#71717a]">Switch interface labels between English and Hindi</div>
+            </div>
+            <select
+              value={preferences.language || 'en'}
+              onChange={(e) => onUpdatePreferences({ language: e.target.value as 'en' | 'hi' })}
+              className="cream-input text-xs w-32 py-1.5"
+            >
+              <option value="en">English</option>
+              <option value="hi">हिन्दी (Hindi)</option>
+            </select>
+          </div>
+
+          <div className="p-3.5 bg-[#faf8f5] rounded-[12px] border border-[#f3e8e6] space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-xs font-bold text-[#18181b]">Duress PIN &amp; Fake Cancel Protection</div>
+                <div className="text-[11px] text-[#71717a]">
+                  Require PIN to cancel SOS; Panic PIN fakes cancel while dispatching silent SOS
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={Boolean(preferences.duressPinEnabled)}
+                onChange={(e) => onUpdatePreferences({ duressPinEnabled: e.target.checked })}
+                className="w-4 h-4 accent-[#cb4b39] cursor-pointer"
+              />
+            </div>
+            {preferences.duressPinEnabled && (
+              <div className="grid grid-cols-2 gap-3 pt-1">
+                <div>
+                  <label className="text-[10px] font-mono text-[#71717a] block">REAL CANCEL PIN</label>
+                  <input
+                    type="text"
+                    maxLength={6}
+                    value={preferences.realCancelPin || '1234'}
+                    onChange={(e) => onUpdatePreferences({ realCancelPin: e.target.value })}
+                    className="cream-input text-xs font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-mono text-[#cb4b39] block">PANIC / DURESS PIN</label>
+                  <input
+                    type="text"
+                    maxLength={6}
+                    value={preferences.duressPanicPin || '9999'}
+                    onChange={(e) => onUpdatePreferences({ duressPanicPin: e.target.value })}
+                    className="cream-input text-xs font-mono"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="p-3.5 bg-[#faf8f5] rounded-[12px] border border-[#f3e8e6] space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-xs font-bold text-[#18181b]">Voice Safe-Word Trigger (&quot;Bachao&quot;)</div>
+                <div className="text-[11px] text-[#71717a]">
+                  Listen for secret spoken safe-word to trigger SOS hands-free
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={Boolean(preferences.voiceTriggerEnabled)}
+                onChange={(e) => onUpdatePreferences({ voiceTriggerEnabled: e.target.checked })}
+                className="w-4 h-4 accent-[#cb4b39] cursor-pointer"
+              />
+            </div>
+            {preferences.voiceTriggerEnabled && (
+              <div>
+                <label className="text-[10px] font-mono text-[#71717a] block">SAFE-WORD PHRASE</label>
+                <input
+                  type="text"
+                  value={preferences.voiceSafeWord || 'bachao'}
+                  onChange={(e) => onUpdatePreferences({ voiceSafeWord: e.target.value })}
+                  className="cream-input text-xs font-mono"
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between p-3.5 bg-[#faf8f5] rounded-[12px] border border-[#f3e8e6]">
+            <div>
+              <div className="text-xs font-bold text-[#18181b]">Low-Battery &quot;Last Gasp&quot; Auto Alert</div>
+              <div className="text-[11px] text-[#71717a]">
+                Send last GPS coordinate before battery dies ({preferences.lowBatteryThresholdPercent || 10}%)
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={preferences.lowBatteryAlertEnabled !== false}
+              onChange={(e) => onUpdatePreferences({ lowBatteryAlertEnabled: e.target.checked })}
+              className="w-4 h-4 accent-[#cb4b39] cursor-pointer"
+            />
+          </div>
+
+          <div className="flex items-center justify-between p-3.5 bg-[#faf8f5] rounded-[12px] border border-[#f3e8e6]">
+            <div>
+              <div className="text-xs font-bold text-[#18181b]">Stealth Camera Photo Evidence</div>
+              <div className="text-[11px] text-[#71717a]">Capture 1 silent photo snapshot when real SOS confirms</div>
+            </div>
+            <input
+              type="checkbox"
+              checked={Boolean(preferences.photoEvidenceEnabled)}
+              onChange={(e) => onUpdatePreferences({ photoEvidenceEnabled: e.target.checked })}
+              className="w-4 h-4 accent-[#cb4b39] cursor-pointer"
+            />
+          </div>
+
+          <div className="flex items-center justify-between p-3.5 bg-[#faf8f5] rounded-[12px] border border-[#f3e8e6]">
+            <div>
+              <div className="text-xs font-bold text-[#18181b]">Night Flashlight Strobe &amp; Whistle</div>
+              <div className="text-[11px] text-[#71717a]">Flash camera torch / screen strobe and loud whistle on SOS</div>
+            </div>
+            <input
+              type="checkbox"
+              checked={Boolean(preferences.strobeFlashEnabled || preferences.whistleAlarmEnabled)}
+              onChange={(e) =>
+                onUpdatePreferences({
+                  strobeFlashEnabled: e.target.checked,
+                  whistleAlarmEnabled: e.target.checked,
+                })
+              }
+              className="w-4 h-4 accent-[#cb4b39] cursor-pointer"
+            />
+          </div>
+
+          <div className="flex items-center justify-between p-3.5 bg-[#faf8f5] rounded-[12px] border border-[#f3e8e6]">
+            <div>
+              <div className="text-xs font-bold text-[#18181b]">Automated Emergency Voice Call (Twilio)</div>
+              <div className="text-[11px] text-[#71717a]">Place an automated spoken phone call to primary guardians on SOS</div>
+            </div>
+            <input
+              type="checkbox"
+              checked={Boolean(preferences.voiceCallEnabled)}
+              onChange={(e) => onUpdatePreferences({ voiceCallEnabled: e.target.checked })}
+              className="w-4 h-4 accent-[#cb4b39] cursor-pointer"
+            />
+          </div>
+
+          <div className="flex items-center justify-between p-3.5 bg-[#faf8f5] rounded-[12px] border border-[#f3e8e6]">
+            <div>
+              <div className="text-xs font-bold text-[#18181b]">Earbuds / Headset Triple-Tap SOS</div>
+              <div className="text-[11px] text-[#71717a]">Press play/pause 3 times on Bluetooth/wired earphones to trigger SOS</div>
+            </div>
+            <input
+              type="checkbox"
+              checked={Boolean(preferences.earbudsTriggerEnabled)}
+              onChange={(e) => onUpdatePreferences({ earbudsTriggerEnabled: e.target.checked })}
+              className="w-4 h-4 accent-[#cb4b39] cursor-pointer"
+            />
+          </div>
+
+          <div className="flex items-center justify-between p-3.5 bg-[#faf8f5] rounded-[12px] border border-[#f3e8e6]">
+            <div>
+              <div className="text-xs font-bold text-[#18181b]">AI Distress Scream / Audio Anomaly Detector</div>
+              <div className="text-[11px] text-[#71717a]">Detect sustained high-energy vocal distress spikes in background</div>
+            </div>
+            <input
+              type="checkbox"
+              checked={Boolean(preferences.screamDetectionEnabled)}
+              onChange={(e) => onUpdatePreferences({ screamDetectionEnabled: e.target.checked })}
+              className="w-4 h-4 accent-[#cb4b39] cursor-pointer"
+            />
+          </div>
+
+          <div className="flex items-center justify-between p-3.5 bg-[#faf8f5] rounded-[12px] border border-[#f3e8e6]">
+            <div>
+              <div className="text-xs font-bold text-[#18181b]">Keep Screen Awake During SOS / Journey (Wake Lock)</div>
+              <div className="text-[11px] text-[#71717a]">Prevent display auto-sleep while protection tracking is active</div>
+            </div>
+            <input
+              type="checkbox"
+              checked={preferences.wakeLockEnabled !== false}
+              onChange={(e) => onUpdatePreferences({ wakeLockEnabled: e.target.checked })}
+              className="w-4 h-4 accent-[#cb4b39] cursor-pointer"
+            />
+          </div>
         </div>
       </div>
 
@@ -232,6 +452,66 @@ export const Settings: React.FC<SettingsProps> = ({
             ))}
           </select>
         )}
+      </div>
+
+      {/* Intelligent Coordination & Safety Journey Preferences */}
+      <div className="cream-card p-6 space-y-4">
+        <div className="flex items-center gap-2">
+          <Radio className="w-4 h-4 text-[#cb4b39]" />
+          <h2 className="text-base font-bold text-[#18181b]">
+            Intelligent Coordination &amp; Safety Journey
+          </h2>
+        </div>
+        <p className="text-xs text-[#71717a]">
+          Configure automatic tier escalation wait windows and default check-in intervals for
+          personalized safety journeys.
+        </p>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label
+              htmlFor="escalation-interval-select"
+              className="text-xs font-semibold text-[#18181b] block mb-1.5"
+            >
+              Auto-Escalation Timeout Window
+            </label>
+            <select
+              id="escalation-interval-select"
+              value={preferences.escalationIntervalSeconds || 60}
+              onChange={(e) =>
+                onUpdatePreferences({ escalationIntervalSeconds: Number(e.target.value) })
+              }
+              className="cream-input bg-white cursor-pointer"
+            >
+              <option value={30}>30 seconds (Rapid Escalation)</option>
+              <option value={60}>60 seconds (Recommended)</option>
+              <option value={90}>90 seconds</option>
+              <option value={120}>120 seconds</option>
+            </select>
+          </div>
+
+          <div>
+            <label
+              htmlFor="journey-checkin-select"
+              className="text-xs font-semibold text-[#18181b] block mb-1.5"
+            >
+              Default Safety Journey Check-In Interval
+            </label>
+            <select
+              id="journey-checkin-select"
+              value={preferences.journeyCheckInIntervalMinutes || 15}
+              onChange={(e) =>
+                onUpdatePreferences({ journeyCheckInIntervalMinutes: Number(e.target.value) })
+              }
+              className="cream-input bg-white cursor-pointer"
+            >
+              <option value={5}>Every 5 minutes</option>
+              <option value={10}>Every 10 minutes</option>
+              <option value={15}>Every 15 minutes (Recommended)</option>
+              <option value={30}>Every 30 minutes</option>
+            </select>
+          </div>
+        </div>
       </div>
 
       {/* Device Capabilities Diagnostics */}
@@ -297,6 +577,22 @@ export const Settings: React.FC<SettingsProps> = ({
           >
             <Trash2 className="w-3.5 h-3.5" />
             <span>Purge All Local Data &amp; Reset</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              try {
+                localStorage.removeItem('safeher_onboarding_seen');
+              } catch {
+                // ignore storage errors
+              }
+              onOpenOnboarding?.();
+            }}
+            className="cream-btn-secondary text-xs py-2.5 px-4"
+          >
+            <Shield className="w-3.5 h-3.5 text-[#cb4b39]" />
+            <span>Review Safety Notice &amp; Instructions</span>
           </button>
         </div>
       </div>

@@ -14,13 +14,16 @@ import {
   Bell,
   BellOff
 } from 'lucide-react';
-import { EmergencyContact } from '../types';
+import { EmergencyContact, GuardianResponsibility } from '../types';
 import { Badge } from '../components/Badge';
 import { storageService } from '../services/storage';
 import { emergencyService } from '../services/emergency';
+import { DUTY_LABELS, guardianCoordinationService } from '../services/guardianCoordination';
+import { AppLanguage, getTranslator } from '../i18n/translations';
 
 interface EmergencyContactsProps {
   contacts: EmergencyContact[];
+  language?: AppLanguage;
   onRefreshContacts: () => void;
 }
 
@@ -28,8 +31,10 @@ const RELATIONSHIPS = ['Mother', 'Father', 'Sister', 'Brother', 'Partner', 'Frie
 
 export const EmergencyContacts: React.FC<EmergencyContactsProps> = ({
   contacts,
+  language = 'en',
   onRefreshContacts,
 }) => {
+  const t = getTranslator(language);
   const [isAdding, setIsAdding] = useState<boolean>(false);
   const [editingId, setEditingId] = useState<string | null>(null);
 
@@ -39,6 +44,7 @@ export const EmergencyContacts: React.FC<EmergencyContactsProps> = ({
   const [relationship, setRelationship] = useState<string>('Guardian');
   const [isPrimary, setIsPrimary] = useState<boolean>(false);
   const [notifyOnSos, setNotifyOnSos] = useState<boolean>(true);
+  const [defaultDuty, setDefaultDuty] = useState<GuardianResponsibility>('call_user');
   const [formError, setFormError] = useState<string | null>(null);
 
   // Reset form
@@ -48,6 +54,7 @@ export const EmergencyContacts: React.FC<EmergencyContactsProps> = ({
     setRelationship('Guardian');
     setIsPrimary(false);
     setNotifyOnSos(true);
+    setDefaultDuty('call_user');
     setFormError(null);
     setIsAdding(false);
     setEditingId(null);
@@ -60,6 +67,7 @@ export const EmergencyContacts: React.FC<EmergencyContactsProps> = ({
     setRelationship(contact.relationship);
     setIsPrimary(contact.isPrimary);
     setNotifyOnSos(contact.notifyOnSos);
+    setDefaultDuty(contact.defaultDuty || 'call_user');
     setIsAdding(true);
   };
 
@@ -83,6 +91,7 @@ export const EmergencyContacts: React.FC<EmergencyContactsProps> = ({
         relationship,
         isPrimary,
         notifyOnSos,
+        defaultDuty,
         createdAt: new Date().toISOString(),
       });
     } else {
@@ -92,6 +101,7 @@ export const EmergencyContacts: React.FC<EmergencyContactsProps> = ({
         relationship,
         isPrimary: isPrimary || contacts.length === 0,
         notifyOnSos,
+        defaultDuty,
       });
     }
 
@@ -163,10 +173,10 @@ export const EmergencyContacts: React.FC<EmergencyContactsProps> = ({
             </Badge>
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold text-[#18181b]">
-            Trusted Emergency Contacts
+            {t.pages.contactsTitle}
           </h1>
           <p className="text-sm text-[#71717a] mt-0.5">
-            Configure recipients who receive instant SMS alerts and one-tap phone calls during an emergency.
+            {t.pages.contactsSubtitle}
           </p>
         </div>
 
@@ -295,6 +305,24 @@ export const EmergencyContacts: React.FC<EmergencyContactsProps> = ({
                   />
                   <span>Include in Automatic SOS Alert Broadcast</span>
                 </label>
+
+                <div>
+                  <label className="text-[11px] font-semibold text-[#18181b] block mb-1">
+                    Designated Emergency Duty
+                  </label>
+                  <select
+                    aria-label="Designated Emergency Duty"
+                    value={defaultDuty}
+                    onChange={(e) => setDefaultDuty(e.target.value as GuardianResponsibility)}
+                    className="cream-input bg-white cursor-pointer text-xs py-1.5"
+                  >
+                    {Object.entries(DUTY_LABELS).map(([key, label]) => (
+                      <option key={key} value={key}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
             </div>
 
@@ -338,7 +366,7 @@ export const EmergencyContacts: React.FC<EmergencyContactsProps> = ({
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {contacts.map((contact) => (
+          {contacts.map((contact, index) => (
             <div
               key={contact.id}
               className={`cream-card p-5 relative flex flex-col justify-between ${
@@ -352,15 +380,27 @@ export const EmergencyContacts: React.FC<EmergencyContactsProps> = ({
                       <Phone className="w-5 h-5 text-[#cb4b39]" />
                     </div>
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <h2 className="font-bold text-base text-[#18181b]">{contact.name}</h2>
                         {contact.isPrimary && (
                           <Badge variant="terracotta">PRIMARY</Badge>
                         )}
+                        {contact.notifyOnSos && (
+                          <Badge variant="neutral">
+                            TIER {guardianCoordinationService.getContactTier(contact, index)}
+                          </Badge>
+                        )}
                       </div>
-                      <span className="text-xs text-[#71717a] font-medium">
-                        {contact.relationship}
-                      </span>
+                      <div className="flex items-center gap-2 flex-wrap mt-0.5">
+                        <span className="text-xs text-[#71717a] font-medium">
+                          {contact.relationship}
+                        </span>
+                        {contact.defaultDuty && contact.notifyOnSos && (
+                          <span className="text-[10px] font-mono text-[#cb4b39] bg-[#fcedeb] px-2 py-0.5 rounded">
+                            {DUTY_LABELS[contact.defaultDuty]}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
 

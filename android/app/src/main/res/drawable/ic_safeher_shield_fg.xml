@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Subtle Concentric Shake / SOS Ripple Rings -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,26 A28,28 0 1,0 54,82 A28,28 0 1,0 54,26 Z"
+        android:strokeColor="#38FFF6F2"
+        android:strokeWidth="1.2" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,19 A35,35 0 1,0 54,89 A35,35 0 1,0 54,19 Z"
+        android:strokeColor="#22FFF6F2"
+        android:strokeWidth="1.2" />
+
+    <!-- Subtle Glossy Shield Tint -->
+    <path
+        android:fillColor="#1FFFFFFF"
+        android:pathData="M54,28.5 L73.8,35.8 L73.8,54.0 C73.8,66.5 64.9,75.8 54,79.5 C43.1,75.8 34.2,66.5 34.2,54.0 L34.2,35.8 Z" />
+
+    <!-- Woman Profile & Flowing Hair Strands Clipped Inside Inner Shield -->
+    <group>
+        <clip-path android:pathData="M54,28.5 L73.8,35.8 L73.8,54.0 C73.8,66.5 64.9,75.8 54,79.5 C43.1,75.8 34.2,66.5 34.2,54.0 L34.2,35.8 Z" />
+        <path
+            android:fillColor="#FFFDFB"
+            android:pathData="M55,35.8 C60.2,35.8 64.4,38.4 65.4,42.6 L66.0,45.2 L68.6,50.6 C68.8,51.4 68.1,52.0 67.1,52.2 L67.6,53.4 L66.9,54.1 L67.5,55.1 C67.3,56.1 66.8,56.9 66.7,58.4 C66.6,60.0 64.7,61.2 62.3,61.7 C61.9,66.0 62.6,71.7 64.9,78.4 L50.4,79.5 C51.9,71.2 53.0,63.4 52.4,56.1 C51.9,49.8 53.0,42.6 55,35.8 Z" />
+        <path
+            android:fillColor="#FFFDFB"
+            android:pathData="M57.1,36.3 C47.2,40.5 41.0,52.4 37.4,67.0 C42.0,55.6 48.3,45.7 57.1,40.0 Z" />
+        <path
+            android:fillColor="#EBFFFDFB"
+            android:pathData="M56.1,43.6 C47.8,49.8 42.6,60.2 40.0,71.7 C44.6,61.8 49.8,53.5 56.1,47.2 Z" />
+    </group>
+
+    <!-- Outer & Inner Double-Outlined Shield -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,25.4 L76.9,33.7 L76.9,54.5 C76.9,69.1 66.5,79.5 54,83.6 C41.5,79.5 31.1,69.1 31.1,54.5 L31.1,33.7 Z"
+        android:strokeColor="#FFFDFB"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.2" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,28.5 L73.8,35.8 L73.8,54.0 C73.8,66.5 64.9,75.8 54,79.5 C43.1,75.8 34.2,66.5 34.2,54.0 L34.2,35.8 Z"
+        android:strokeColor="#EBFFFDFB"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.2" />
+</vector>

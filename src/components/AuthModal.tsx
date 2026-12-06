@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, CheckCircle2, ShieldCheck, LogOut, User } from 'lucide-react';
+import { X, CheckCircle2, ShieldCheck, LogOut, User, Mail } from 'lucide-react';
 import { Badge } from './Badge';
-import { UserProfile } from '../services/storage';
+import { UserProfile, getUserInitials } from '../services/storage';
 import { authService } from '../services/auth';
 
 interface AuthModalProps {
@@ -20,25 +20,64 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 }) => {
   const [customName, setCustomName] = useState<string>('');
   const [customEmail, setCustomEmail] = useState<string>('');
+  const [password, setPassword] = useState<string>('');
+  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
   const [showCustomForm, setShowCustomForm] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
+  const isCloudAuth = authService.isCloudAuthEnabled();
+
   const handleGoogleLogin = async (name?: string, email?: string) => {
     setIsLoading(true);
+    setErrorMessage(null);
     try {
       const profile = await authService.signInWithGoogle(email, name);
       onAuthChange(profile);
       setIsLoading(false);
+      if (!isCloudAuth || name || email) {
+        onClose();
+      }
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Sign-in failed.');
+      setIsLoading(false);
+    }
+  };
+
+  const handleEmailAuth = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsLoading(true);
+    setErrorMessage(null);
+    try {
+      const profile = await authService.signInWithEmail(
+        customEmail,
+        password,
+        authMode,
+        customName
+      );
+      onAuthChange(profile);
+      setIsLoading(false);
       onClose();
-    } catch {
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Authentication failed.');
       setIsLoading(false);
     }
   };
 
   const handleSignOut = async () => {
     setIsLoading(true);
+    setErrorMessage(null);
     await authService.signOut();
     const guestUser = authService.getCurrentUser();
     onAuthChange(guestUser);
@@ -59,29 +98,30 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           {/* Header */}
           <div className="flex items-center justify-between mb-4">
             <Badge icon={<ShieldCheck className="w-3.5 h-3.5" />}>
-              GOOGLE VERIFIED ACCOUNT
+              {isCloudAuth ? 'CLOUD SYNC ACCOUNT' : 'LOCAL DEMO PROFILE'}
             </Badge>
 
             <button
               onClick={onClose}
+              aria-label="Close account modal"
               className="p-1.5 rounded-lg text-[#71717a] hover:bg-[#faf8f5] transition-colors"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
 
+          {errorMessage && (
+            <div className="mb-4 p-3 rounded-[10px] bg-[#fcedeb] border border-[#cb4b39]/30 text-xs text-[#cb4b39]">
+              {errorMessage}
+            </div>
+          )}
+
           {currentUser.isLoggedIn ? (
-            /* Logged In State (Clean Initials Badge, NO Photo Picture) */
             <div className="space-y-5">
               <div className="text-center">
                 <div className="relative w-16 h-16 rounded-full mx-auto mb-3 bg-[#fcedeb] border-2 border-[#cb4b39]/30 flex items-center justify-center">
                   <span className="font-mono text-xl font-bold text-[#cb4b39]">
-                    {currentUser.name
-                      .split(' ')
-                      .map((n) => n[0])
-                      .join('')
-                      .toUpperCase()
-                      .slice(0, 2) || 'PK'}
+                    {getUserInitials(currentUser.name)}
                   </span>
                   <div className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-white border border-[#f3e8e6] flex items-center justify-center shadow-sm">
                     <CheckCircle2 className="w-3.5 h-3.5 text-[#cb4b39]" />
@@ -91,14 +131,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <h3 className="text-lg font-bold text-[#18181b]">{currentUser.name}</h3>
                 <p className="text-xs text-[#71717a] font-mono mt-0.5">{currentUser.email}</p>
                 <span className="inline-block mt-2 text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-[#fcedeb] text-[#cb4b39]">
-                  Signed in via Google OAuth
+                  {isCloudAuth
+                    ? `Cloud Synced (${currentUser.provider})`
+                    : 'Local Device Profile'}
                 </span>
               </div>
 
               <div className="p-3.5 bg-[#faf8f5] rounded-[12px] border border-[#f3e8e6] text-xs text-[#52525b] space-y-1">
-                <span className="font-semibold text-[#18181b] block">Guardian Network Synced</span>
+                <span className="font-semibold text-[#18181b] block">
+                  {isCloudAuth ? 'Guardian Network Cloud Synced' : 'Local Guardian Profile Active'}
+                </span>
                 <p>
-                  Your emergency contacts, GPS breadcrumbs, and safety preferences are linked to your profile.
+                  {isCloudAuth
+                    ? 'Your emergency contacts, alert history, and preferences sync securely with Supabase.'
+                    : 'Contacts and alert logs are stored locally on this device. Add Supabase keys in .env for cloud sync.'}
                 </p>
               </div>
 
@@ -120,25 +166,27 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </div>
             </div>
           ) : (
-            /* Logged Out / Sign In State */
             <div className="space-y-5">
               <div className="text-center">
                 <div className="w-12 h-12 rounded-[14px] bg-[#fcedeb] text-[#cb4b39] flex items-center justify-center mx-auto mb-3">
                   <User className="w-6 h-6" />
                 </div>
-                <h3 className="text-lg font-bold text-[#18181b]">Sign in with Google</h3>
+                <h3 className="text-lg font-bold text-[#18181b]">
+                  {isCloudAuth ? 'Sign in to SafeHer Cloud' : 'Set Up SafeHer Profile'}
+                </h3>
                 <p className="text-xs text-[#71717a] mt-1 max-w-xs mx-auto">
-                  Access your encrypted emergency guardian network and sync safety telemetry across your devices.
+                  {isCloudAuth
+                    ? 'Sync your emergency guardians, alert logs, and safety preferences across web and Android.'
+                    : 'Supabase cloud keys are not set yet — sign in locally or enter your details for this device.'}
                 </p>
               </div>
 
-              {/* Big Google CTA Button */}
+              {/* Google CTA Button */}
               <button
-                onClick={() => handleGoogleLogin('Priya Kumari', 'priya.kumari@gmail.com')}
+                onClick={() => handleGoogleLogin()}
                 disabled={isLoading}
                 className="w-full py-3.5 px-4 bg-white hover:bg-[#faf8f5] text-[#18181b] font-medium border border-[#e4e4e7] rounded-[12px] shadow-sm flex items-center justify-center gap-3 transition-all active:scale-[0.99]"
               >
-                {/* Official Google SVG Icon */}
                 <svg className="w-5 h-5 flex-shrink-0" viewBox="0 0 24 24">
                   <path
                     fill="#4285F4"
@@ -158,19 +206,75 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   />
                 </svg>
                 <span className="font-semibold text-sm">
-                  {isLoading ? 'Connecting to Google...' : 'Continue as Priya Kumari'}
+                  {isLoading
+                    ? 'Connecting...'
+                    : isCloudAuth
+                    ? 'Continue with Google'
+                    : 'Quick Demo Profile (Priyanka Kumari)'}
                 </span>
               </button>
 
-              {/* Custom Google Account details toggle */}
+              {/* Email Auth / Custom Local Profile */}
               <div>
                 {!showCustomForm ? (
                   <button
                     onClick={() => setShowCustomForm(true)}
-                    className="text-xs text-[#cb4b39] hover:underline font-mono"
+                    className="text-xs text-[#cb4b39] hover:underline font-mono flex items-center gap-1.5 mx-auto"
                   >
-                    + Enter custom Google account name/email
+                    <Mail className="w-3.5 h-3.5" />
+                    {isCloudAuth
+                      ? 'Use Email & Password instead'
+                      : '+ Enter your own Name & Email'}
                   </button>
+                ) : isCloudAuth ? (
+                  <form
+                    onSubmit={handleEmailAuth}
+                    className="space-y-2.5 mt-2 pt-3 border-t border-[#f3e8e6]"
+                  >
+                    {authMode === 'signup' && (
+                      <input
+                        type="text"
+                        placeholder="Full Name"
+                        value={customName}
+                        onChange={(e) => setCustomName(e.target.value)}
+                        className="cream-input text-xs"
+                        required
+                      />
+                    )}
+                    <input
+                      type="email"
+                      placeholder="Email Address"
+                      value={customEmail}
+                      onChange={(e) => setCustomEmail(e.target.value)}
+                      className="cream-input text-xs"
+                      required
+                    />
+                    <input
+                      type="password"
+                      placeholder="Password (min 6 characters)"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="cream-input text-xs"
+                      minLength={6}
+                      required
+                    />
+                    <button
+                      type="submit"
+                      disabled={isLoading}
+                      className="w-full cream-btn-primary py-2 text-xs"
+                    >
+                      {authMode === 'signup' ? 'Create Account' : 'Sign In with Email'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAuthMode(authMode === 'signin' ? 'signup' : 'signin')}
+                      className="w-full text-[11px] text-[#71717a] hover:text-[#18181b] font-mono"
+                    >
+                      {authMode === 'signin'
+                        ? 'Need an account? Sign Up'
+                        : 'Already have an account? Sign In'}
+                    </button>
+                  </form>
                 ) : (
                   <form
                     onSubmit={(e) => {
@@ -179,31 +283,27 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     }}
                     className="space-y-2 mt-2 pt-2 border-t border-[#f3e8e6]"
                   >
-                    <div>
-                      <input
-                        type="text"
-                        placeholder="Full Name (e.g. Priya Kumari)"
-                        value={customName}
-                        onChange={(e) => setCustomName(e.target.value)}
-                        className="cream-input text-xs"
-                        required
-                      />
-                    </div>
-                    <div>
-                      <input
-                        type="email"
-                        placeholder="Google Email (e.g. priya.kumari@gmail.com)"
-                        value={customEmail}
-                        onChange={(e) => setCustomEmail(e.target.value)}
-                        className="cream-input text-xs"
-                        required
-                      />
-                    </div>
+                    <input
+                      type="text"
+                      placeholder="Full Name"
+                      value={customName}
+                      onChange={(e) => setCustomName(e.target.value)}
+                      className="cream-input text-xs"
+                      required
+                    />
+                    <input
+                      type="email"
+                      placeholder="Email Address"
+                      value={customEmail}
+                      onChange={(e) => setCustomEmail(e.target.value)}
+                      className="cream-input text-xs"
+                      required
+                    />
                     <button
                       type="submit"
                       className="w-full cream-btn-primary py-2 text-xs"
                     >
-                      Sign In
+                      Save Local Profile
                     </button>
                   </form>
                 )}

@@ -1,11 +1,20 @@
 import React from 'react';
 
-interface BadgeProps {
+export interface BadgeProps {
   children: React.ReactNode;
   icon?: React.ReactNode;
   className?: string;
-  variant?: 'terracotta' | 'neutral';
+  variant?: 'terracotta' | 'neutral' | 'success' | 'warning' | 'danger' | 'default';
 }
+
+const VARIANT_STYLES: Record<NonNullable<BadgeProps['variant']>, string> = {
+  terracotta: 'bg-[#fcedeb] text-[#cb4b39] border border-[#f3e8e6]',
+  neutral: 'bg-[#f4f4f5] text-[#52525b] border border-[#e4e4e7]',
+  default: 'bg-[#f4f4f5] text-[#52525b] border border-[#e4e4e7]',
+  success: 'bg-emerald-50 text-emerald-700 border border-emerald-200',
+  warning: 'bg-amber-50 text-amber-800 border border-amber-200',
+  danger: 'bg-[#fcedeb] text-[#cb4b39] border border-[#cb4b39]/30',
+};
 
 export const Badge: React.FC<BadgeProps> = ({ 
   children, 
@@ -13,9 +22,7 @@ export const Badge: React.FC<BadgeProps> = ({
   className = '', 
   variant = 'terracotta' 
 }) => {
-  const styles = variant === 'terracotta'
-    ? 'bg-[#fcedeb] text-[#cb4b39] border border-[#f3e8e6]'
-    : 'bg-[#f4f4f5] text-[#52525b] border border-[#e4e4e7]';
+  const styles = VARIANT_STYLES[variant] || VARIANT_STYLES.terracotta;
 
   return (
     <span

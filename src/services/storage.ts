@@ -1,5 +1,6 @@
-// Raksha Local Storage & State Persistence Service
-import { EmergencyContact, AlertRecord, UserPreferences, SafetyTimerState } from '../types';
+// SafeHer Local Storage & Cloud-Synced State Persistence Service
+import { EmergencyContact, AlertRecord, UserPreferences, SafetyTimerState, SafetyJourneyState, DangerZoneReport } from '../types';
+import { cloudSyncService } from './cloudSync';
 
 export interface UserProfile {
   id: string;
@@ -7,8 +8,23 @@ export interface UserProfile {
   email: string;
   avatar: string;
   phone?: string;
+  bloodGroup?: string;
+  allergies?: string;
+  medicalNotes?: string;
   provider: 'google' | 'email' | 'guest';
   isLoggedIn: boolean;
+}
+
+export function getUserInitials(name: string, fallback = 'SH'): string {
+  const initials = String(name || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((part) => part[0])
+    .join('')
+    .toUpperCase()
+    .slice(0, 2);
+  return initials || fallback;
 }
 
 const STORAGE_KEYS = {
@@ -16,6 +32,8 @@ const STORAGE_KEYS = {
   PREFERENCES: 'safeher_preferences_v3',
   ALERTS: 'safeher_alerts_v3',
   TIMER: 'safeher_timer_v3',
+  JOURNEY: 'safeher_journey_v3',
+  DANGER_ZONES: 'safeher_danger_zones_v1',
   USER_PROFILE: 'safeher_user_profile_v3',
 };
 
@@ -23,7 +41,7 @@ const STORAGE_KEYS = {
 const DEFAULT_CONTACTS: EmergencyContact[] = [
   {
     id: 'contact-1',
-    name: 'Mummy (Sunita Sharma)',
+    name: 'Mummy',
     phone: '+91 98765 43210',
     relationship: 'Mother',
     isPrimary: true,
@@ -32,7 +50,7 @@ const DEFAULT_CONTACTS: EmergencyContact[] = [
   },
   {
     id: 'contact-2',
-    name: 'Papa (Rajesh Sharma)',
+    name: 'Papa',
     phone: '+91 98123 45678',
     relationship: 'Father',
     isPrimary: false,
@@ -41,7 +59,7 @@ const DEFAULT_CONTACTS: EmergencyContact[] = [
   },
   {
     id: 'contact-3',
-    name: 'Neha (Sister)',
+    name: 'Sister',
     phone: '+91 98987 65432',
     relationship: 'Sister',
     isPrimary: false,
@@ -86,14 +104,37 @@ const DEFAULT_PREFERENCES: UserPreferences = {
   countdownDuration: 5,
   messageTemplate: 'EMERGENCY: I need immediate help. My current location is: {LOCATION}. Please contact me or dispatch assistance.',
   primaryGuardianId: 'contact-1',
+  escalationIntervalSeconds: 60,
+  journeyCheckInIntervalMinutes: 15,
+  silentSosMode: false,
+  evidenceCaptureEnabled: true,
+  photoEvidenceEnabled: false,
+  duressPinEnabled: false,
+  realCancelPin: '1234',
+  duressPanicPin: '9999',
+  voiceTriggerEnabled: false,
+  voiceSafeWord: 'bachao',
+  lowBatteryAlertEnabled: true,
+  lowBatteryThresholdPercent: 10,
+  stealthDisguiseEnabled: false,
+  strobeFlashEnabled: false,
+  whistleAlarmEnabled: false,
+  voiceCallEnabled: false,
+  earbudsTriggerEnabled: false,
+  screamDetectionEnabled: false,
+  wakeLockEnabled: true,
+  language: 'en',
 };
 
 const DEFAULT_USER_PROFILE: UserProfile = {
   id: 'user-demo-1',
-  name: 'Priya Kumari',
-  email: 'priya.kumari@gmail.com',
+  name: 'Priyanka Kumari',
+  email: 'priyanka.kumari@gmail.com',
   avatar: '',
   phone: '+91 98765 00001',
+  bloodGroup: 'O+',
+  allergies: 'None',
+  medicalNotes: '',
   provider: 'google',
   isLoggedIn: true,
 };
@@ -107,7 +148,20 @@ export const storageService = {
         this.saveUserProfile(DEFAULT_USER_PROFILE);
         return DEFAULT_USER_PROFILE;
       }
-      return JSON.parse(data);
+      const parsed: UserProfile = JSON.parse(data);
+      if (parsed.id === 'user-demo-1' && parsed.name === 'Priya Kumari') {
+        const updated = {
+          ...parsed,
+          name: DEFAULT_USER_PROFILE.name,
+          email:
+            parsed.email === 'priya.kumari@gmail.com'
+              ? DEFAULT_USER_PROFILE.email
+              : parsed.email,
+        };
+        this.saveUserProfile(updated);
+        return updated;
+      }
+      return parsed;
     } catch {
       return DEFAULT_USER_PROFILE;
     }
@@ -137,7 +191,25 @@ export const storageService = {
         this.saveContacts(DEFAULT_CONTACTS);
         return DEFAULT_CONTACTS;
       }
-      return JSON.parse(data);
+      const parsed: EmergencyContact[] = JSON.parse(data);
+      const legacyNameMap: Record<string, string> = {
+        'Mummy (Sunita Sharma)': 'Mummy',
+        'Papa (Rajesh Sharma)': 'Papa',
+        'Neha (Sister)': 'Sister',
+      };
+      let migrated = false;
+      const updated = parsed.map((contact) => {
+        const cleanName = legacyNameMap[contact.name];
+        if (cleanName) {
+          migrated = true;
+          return { ...contact, name: cleanName };
+        }
+        return contact;
+      });
+      if (migrated) {
+        this.saveContacts(updated);
+      }
+      return updated;
     } catch {
       return DEFAULT_CONTACTS;
     }
@@ -145,6 +217,7 @@ export const storageService = {
 
   saveContacts(contacts: EmergencyContact[]): void {
     localStorage.setItem(STORAGE_KEYS.CONTACTS, JSON.stringify(contacts));
+    void cloudSyncService.pushContacts(contacts);
   },
 
   addContact(contact: Omit<EmergencyContact, 'id' | 'createdAt'>): EmergencyContact {
@@ -198,6 +271,7 @@ export const storageService = {
 
   savePreferences(prefs: UserPreferences): void {
     localStorage.setItem(STORAGE_KEYS.PREFERENCES, JSON.stringify(prefs));
+    void cloudSyncService.pushPreferences(prefs);
   },
 
   // Alert History
@@ -224,6 +298,7 @@ export const storageService = {
     alerts.unshift(newAlert);
     if (alerts.length > 50) alerts.length = 50;
     this.saveAlerts(alerts);
+    void cloudSyncService.pushAlert(newAlert);
     return newAlert;
   },
 
@@ -234,6 +309,16 @@ export const storageService = {
       record.status = status;
       if (note) record.note = note;
       this.saveAlerts(alerts);
+    }
+  },
+
+  updateAlert(updated: AlertRecord): void {
+    const alerts = this.getAlerts();
+    const idx = alerts.findIndex(a => a.id === updated.id);
+    if (idx !== -1) {
+      alerts[idx] = updated;
+      this.saveAlerts(alerts);
+      void cloudSyncService.pushAlert(updated);
     }
   },
 
@@ -257,6 +342,51 @@ export const storageService = {
     } else {
       localStorage.setItem(STORAGE_KEYS.TIMER, JSON.stringify(state));
     }
+  },
+
+  // Personalized Safety Journey
+  getJourney(): SafetyJourneyState | null {
+    try {
+      const data = localStorage.getItem(STORAGE_KEYS.JOURNEY);
+      return data ? JSON.parse(data) : null;
+    } catch {
+      return null;
+    }
+  },
+
+  saveJourney(state: SafetyJourneyState | null): void {
+    if (state === null) {
+      localStorage.removeItem(STORAGE_KEYS.JOURNEY);
+    } else {
+      localStorage.setItem(STORAGE_KEYS.JOURNEY, JSON.stringify(state));
+    }
+  },
+
+  // Community Unsafe Area / Dark Spot Reports
+  getDangerZones(): DangerZoneReport[] {
+    try {
+      const data = localStorage.getItem(STORAGE_KEYS.DANGER_ZONES);
+      return data ? JSON.parse(data) : [];
+    } catch {
+      return [];
+    }
+  },
+
+  addDangerZone(report: Omit<DangerZoneReport, 'id' | 'reportedAt'>): DangerZoneReport {
+    const existing = this.getDangerZones();
+    const created: DangerZoneReport = {
+      ...report,
+      id: 'dz-' + Date.now(),
+      reportedAt: new Date().toISOString(),
+    };
+    const next = [created, ...existing].slice(0, 50);
+    localStorage.setItem(STORAGE_KEYS.DANGER_ZONES, JSON.stringify(next));
+    return created;
+  },
+
+  deleteDangerZone(id: string): void {
+    const next = this.getDangerZones().filter((z) => z.id !== id);
+    localStorage.setItem(STORAGE_KEYS.DANGER_ZONES, JSON.stringify(next));
   },
 
   // Backup & Restore
@@ -294,11 +424,31 @@ export const storageService = {
     }
   },
 
+  async pullCloudState(): Promise<void> {
+    const [remoteContacts, remotePrefs, remoteAlerts] = await Promise.all([
+      cloudSyncService.pullContacts(),
+      cloudSyncService.pullPreferences(),
+      cloudSyncService.pullAlerts(),
+    ]);
+
+    if (remoteContacts && remoteContacts.length > 0) {
+      localStorage.setItem(STORAGE_KEYS.CONTACTS, JSON.stringify(remoteContacts));
+    }
+    if (remotePrefs) {
+      const mergedPrefs = { ...this.getPreferences(), ...remotePrefs };
+      localStorage.setItem(STORAGE_KEYS.PREFERENCES, JSON.stringify(mergedPrefs));
+    }
+    if (remoteAlerts && remoteAlerts.length > 0) {
+      localStorage.setItem(STORAGE_KEYS.ALERTS, JSON.stringify(remoteAlerts));
+    }
+  },
+
   wipeAllData(): void {
     localStorage.removeItem(STORAGE_KEYS.CONTACTS);
     localStorage.removeItem(STORAGE_KEYS.PREFERENCES);
     localStorage.removeItem(STORAGE_KEYS.ALERTS);
     localStorage.removeItem(STORAGE_KEYS.TIMER);
+    localStorage.removeItem(STORAGE_KEYS.JOURNEY);
     localStorage.removeItem(STORAGE_KEYS.USER_PROFILE);
   },
 };

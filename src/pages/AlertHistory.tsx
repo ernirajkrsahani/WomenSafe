@@ -7,27 +7,36 @@ import {
   ExternalLink, 
   ShieldAlert, 
   Download,
-  Filter
+  Filter,
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
 import { AlertRecord } from '../types';
 import { Badge } from '../components/Badge';
+import { IncidentTimeline } from '../components/IncidentTimeline';
 import { storageService } from '../services/storage';
+import { AppLanguage, getTranslator } from '../i18n/translations';
 
 interface AlertHistoryProps {
   alerts: AlertRecord[];
+  language?: AppLanguage;
   onRefreshAlerts: () => void;
 }
 
 export const AlertHistory: React.FC<AlertHistoryProps> = ({
   alerts,
+  language = 'en',
   onRefreshAlerts,
 }) => {
+  const t = getTranslator(language);
   const [filterType, setFilterType] = useState<string>('all');
+  const [expandedTimelineId, setExpandedTimelineId] = useState<string | null>(null);
 
   const filteredAlerts = alerts.filter((alert) => {
     if (filterType === 'all') return true;
     if (filterType === 'test') return alert.isTest;
     if (filterType === 'real') return !alert.isTest;
+    if (filterType === 'resolved') return alert.resolutionStatus === 'resolved';
     return alert.type === filterType;
   });
 
@@ -60,10 +69,10 @@ export const AlertHistory: React.FC<AlertHistoryProps> = ({
             </Badge>
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold text-[#18181b]">
-            Safety Alert Activity
+            {t.pages.historyTitle}
           </h1>
           <p className="text-sm text-[#71717a] mt-0.5">
-            Tamper-resistant local timeline of triggered SOS events, GPS coordinates, and guardian notifications.
+            {t.pages.historySubtitle}
           </p>
         </div>
 
@@ -98,6 +107,7 @@ export const AlertHistory: React.FC<AlertHistoryProps> = ({
           {[
             { id: 'all', label: 'All Incidents' },
             { id: 'real', label: 'Emergency Only' },
+            { id: 'resolved', label: 'Resolved' },
             { id: 'test', label: 'Test Mode' },
             { id: 'shake_detected', label: 'Shake Triggers' },
             { id: 'manual_sos', label: 'Manual SOS' },
@@ -207,6 +217,61 @@ export const AlertHistory: React.FC<AlertHistoryProps> = ({
                   Channel Status: {alert.note}
                 </div>
               )}
+
+              {/* Audio Evidence Playback */}
+              {alert.audioEvidenceDataUrl && (
+                <div className="mt-3 p-3 rounded-[10px] bg-[#faf8f5] border border-[#f3e8e6] space-y-1.5">
+                  <span className="text-[10px] font-mono font-bold uppercase text-[#cb4b39] block">
+                    Captured Ambient Audio Evidence ({alert.audioEvidenceDurationSeconds || 10}s)
+                  </span>
+                  <audio controls src={alert.audioEvidenceDataUrl} className="w-full h-8" />
+                </div>
+              )}
+
+              {/* Photo Evidence Snapshot */}
+              {alert.photoEvidenceDataUrl && (
+                <div className="mt-3 p-3 rounded-[10px] bg-[#faf8f5] border border-[#f3e8e6] space-y-1.5">
+                  <span className="text-[10px] font-mono font-bold uppercase text-[#cb4b39] block">
+                    Captured Stealth Camera Snapshot
+                  </span>
+                  <img
+                    src={alert.photoEvidenceDataUrl}
+                    alt="SOS Evidence Snapshot"
+                    className="w-full max-w-xs rounded-[10px] border border-[#e4e4e7]"
+                  />
+                </div>
+              )}
+
+              {/* Expandable Incident Timeline */}
+              {(alert.timelineEvents?.length || alert.guardianResponses?.length) ? (
+                <div className="mt-3 pt-3 border-t border-[#f3e8e6]">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedTimelineId(expandedTimelineId === alert.id ? null : alert.id)
+                    }
+                    className="text-xs font-semibold text-[#cb4b39] hover:underline flex items-center gap-1"
+                  >
+                    {expandedTimelineId === alert.id ? (
+                      <>
+                        <ChevronUp className="w-3.5 h-3.5" />
+                        <span>Hide Incident Timeline</span>
+                      </>
+                    ) : (
+                      <>
+                        <ChevronDown className="w-3.5 h-3.5" />
+                        <span>View Full Incident Timeline</span>
+                      </>
+                    )}
+                  </button>
+
+                  {expandedTimelineId === alert.id && (
+                    <div className="mt-3">
+                      <IncidentTimeline alert={alert} />
+                    </div>
+                  )}
+                </div>
+              ) : null}
             </div>
           ))}
         </div>

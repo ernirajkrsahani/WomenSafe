@@ -1,8 +1,14 @@
 import React from 'react';
 import { ShieldCheck, Lock, EyeOff, Smartphone, MapPin, Database, RefreshCw } from 'lucide-react';
 import { Badge } from '../components/Badge';
+import { AppLanguage, getTranslator } from '../i18n/translations';
 
-export const PrivacyPolicy: React.FC = () => {
+interface PrivacyPolicyProps {
+  language?: AppLanguage;
+}
+
+export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({ language = 'en' }) => {
+  const t = getTranslator(language);
   return (
     <div className="max-w-4xl mx-auto space-y-6 pb-16">
       {/* Title */}
@@ -13,10 +19,10 @@ export const PrivacyPolicy: React.FC = () => {
           </Badge>
         </div>
         <h1 className="text-2xl sm:text-3xl font-bold text-[#18181b]">
-          Privacy Policy &amp; Security Architecture
+          {t.pages.privacyTitle}
         </h1>
         <p className="text-sm text-[#71717a] mt-0.5">
-          SafeHer is engineered as a local-first, zero-surveillance personal protection system.
+          {t.pages.privacySubtitle}
         </p>
       </div>
 

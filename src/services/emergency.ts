@@ -1,4 +1,18 @@
 // SafeHer Emergency Actions, URL Builders & Hardware Integrations
+import { EmergencyContact, LocationData } from '../types';
+import { nativeBridge, isNativePlatform } from './nativeBridge';
+
+export interface RelayDispatchResult {
+  ok: boolean;
+  provider?: string;
+  whatsappSent?: number;
+  voiceCallCount?: number;
+  sentCount?: number;
+  referenceId?: string;
+  trackingSessionId?: string;
+  alertId?: string;
+  error?: string;
+}
 
 export const emergencyService = {
   // Generate valid Google Maps URL from coordinates
@@ -89,16 +103,134 @@ export const emergencyService = {
     return { success: false, method: 'clipboard' };
   },
 
-  // Hardware Vibration Pattern
+  // Hardware Vibration Pattern (Capacitor Haptics on Android, Web Vibration fallback)
   triggerVibration(pattern: number[] = [400, 150, 400, 150, 800]): boolean {
-    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      try {
-        return navigator.vibrate(pattern);
-      } catch {
-        return false;
-      }
+    void nativeBridge.vibrate(pattern);
+    return (
+      isNativePlatform() ||
+      (typeof navigator !== 'undefined' && 'vibrate' in navigator)
+    );
+  },
+
+  resolveRelayEndpoint(customUrl?: string): string | null {
+    const trimmed = customUrl?.trim();
+    if (trimmed) return trimmed;
+
+    const envEndpoint = import.meta.env?.VITE_BACKEND_ALERT_ENDPOINT;
+    if (typeof envEndpoint === 'string' && envEndpoint.trim()) {
+      return envEndpoint.trim();
     }
-    return false;
+
+    // In web browser dev/same-origin deployment, use /api/emergency-relay
+    if (!isNativePlatform() && typeof window !== 'undefined') {
+      return '/api/emergency-relay';
+    }
+
+    return null;
+  },
+
+  async dispatchBackendRelay(params: {
+    endpoint?: string | null;
+    alertId?: string;
+    senderName?: string;
+    message: string;
+    recipients: Pick<EmergencyContact, 'name' | 'phone' | 'isPrimary'>[];
+    location: Pick<LocationData, 'latitude' | 'longitude' | 'accuracy' | 'mapUrl'>;
+    isTest?: boolean;
+    voiceCall?: boolean;
+  }): Promise<RelayDispatchResult> {
+    const targetUrl = params.endpoint || this.resolveRelayEndpoint();
+    if (!targetUrl) {
+      return {
+        ok: false,
+        error: 'No emergency relay server URL configured. Add one in Settings or .env.',
+      };
+    }
+
+    try {
+      const response = await fetch(targetUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          alertId: params.alertId,
+          senderName: params.senderName,
+          message: params.message,
+          recipients: params.recipients,
+          location: {
+            latitude: params.location.latitude,
+            longitude: params.location.longitude,
+            accuracy: params.location.accuracy,
+            mapUrl: params.location.mapUrl,
+          },
+          isTest: Boolean(params.isTest),
+          voiceCall: Boolean(params.voiceCall),
+          timestamp: new Date().toISOString(),
+        }),
+      });
+
+      const data = (await response.json().catch(() => ({}))) as Partial<RelayDispatchResult>;
+      if (response.ok && data.ok !== false) {
+        return {
+          ok: true,
+          provider: data.provider || 'relay',
+          whatsappSent: data.whatsappSent || 0,
+          voiceCallCount: data.voiceCallCount || 0,
+          sentCount: data.sentCount ?? params.recipients.length,
+          referenceId: data.referenceId,
+          trackingSessionId: data.trackingSessionId,
+          alertId: data.alertId,
+        };
+      }
+
+      return {
+        ok: false,
+        provider: data.provider,
+        trackingSessionId: data.trackingSessionId,
+        alertId: data.alertId,
+        error: data.error || `Relay server responded with status ${response.status}`,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to reach relay server.',
+      };
+    }
+  },
+
+  async pushTrackingUpdate(
+    relayEndpoint: string | null,
+    sessionId: string,
+    coords: { latitude: number; longitude: number; accuracy: number | null }
+  ): Promise<void> {
+    if (!relayEndpoint || !sessionId) return;
+    const base = relayEndpoint.replace(/\/api\/emergency-relay\/?$/, '').replace(/\/+$/, '');
+    try {
+      await fetch(`${base}/api/tracking/${encodeURIComponent(sessionId)}/update`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(coords),
+      });
+    } catch {
+      // Ignore transient network errors during live breadcrumb updates
+    }
+  },
+
+  async uploadAudioEvidence(
+    relayEndpoint: string | null,
+    alertId: string,
+    evidence: { dataUrl: string; mimeType: string; sizeBytes: number; durationSeconds: number }
+  ): Promise<void> {
+    if (!relayEndpoint || !alertId) return;
+    const base = relayEndpoint.replace(/\/api\/emergency-relay\/?$/, '').replace(/\/+$/, '');
+    try {
+      await fetch(`${base}/api/evidence`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ alertId, ...evidence }),
+      });
+    } catch {
+      // Local alert copy remains saved even if server upload fails
+    }
   },
 
   // Synthesize alarm sound using Web Audio API (no external asset download needed)
@@ -136,6 +268,106 @@ export const emergencyService = {
         }
       };
     } catch {
+      return () => {};
+    }
+  },
+
+  // High-frequency crowd-attention distress whistle (2400Hz <-> 3200Hz sweep)
+  playDistressWhistle(durationSeconds = 4): () => void {
+    if (typeof window === 'undefined') return () => {};
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return () => {};
+
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(2600, ctx.currentTime);
+
+      for (let t = 0; t < durationSeconds; t += 0.4) {
+        osc.frequency.setValueAtTime(t % 0.8 < 0.4 ? 3200 : 2400, ctx.currentTime + t);
+      }
+
+      gain.gain.setValueAtTime(0.35, ctx.currentTime);
+      gain.gain.linearRampToValueAtTime(0.02, ctx.currentTime + durationSeconds);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + durationSeconds);
+
+      return () => {
+        try {
+          osc.stop();
+          ctx.close();
+        } catch {
+          // Ignore
+        }
+      };
+    } catch {
+      return () => {};
+    }
+  },
+
+  // Hardware camera torch strobe (Capacitor Android CameraManager first, Web MediaStream fallback)
+  async startTorchStrobe(durationSeconds = 6): Promise<() => void> {
+    if (isNativePlatform()) {
+      const nativeStarted = await nativeBridge.startTorchStrobe(durationSeconds);
+      if (nativeStarted) {
+        return () => {
+          void nativeBridge.stopTorchStrobe();
+        };
+      }
+    }
+
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      return () => {};
+    }
+
+    let stream: MediaStream | null = null;
+    let intervalId: number | null = null;
+    let timeoutId: number | null = null;
+    let active = true;
+
+    const cleanup = () => {
+      active = false;
+      if (intervalId) window.clearInterval(intervalId);
+      if (timeoutId) window.clearTimeout(timeoutId);
+      stream?.getTracks().forEach((t) => t.stop());
+      stream = null;
+    };
+
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'environment' },
+      });
+      const track = stream.getVideoTracks()[0];
+      const capabilities = track?.getCapabilities?.() as MediaTrackCapabilities & {
+        torch?: boolean;
+      };
+
+      if (!track || !capabilities?.torch) {
+        cleanup();
+        return () => {};
+      }
+
+      let torchOn = true;
+      intervalId = window.setInterval(() => {
+        if (!active) return;
+        torchOn = !torchOn;
+        void track
+          .applyConstraints({
+            advanced: [{ torch: torchOn } as MediaTrackConstraintSet],
+          })
+          .catch(() => {});
+      }, 250);
+
+      timeoutId = window.setTimeout(cleanup, durationSeconds * 1000);
+      return cleanup;
+    } catch {
+      cleanup();
       return () => {};
     }
   },

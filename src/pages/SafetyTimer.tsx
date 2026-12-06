@@ -11,15 +11,29 @@ import {
   Bell
 } from 'lucide-react';
 import { Badge } from '../components/Badge';
-import { SafetyTimerState } from '../types';
+import { SafetyJourneyCard } from '../components/SafetyJourneyCard';
+import { EmergencyContact, LocationData, SafetyTimerState, UserPreferences } from '../types';
 import { emergencyService } from '../services/emergency';
 import { storageService } from '../services/storage';
+import { nativeBridge } from '../services/nativeBridge';
+import { getTranslator } from '../i18n/translations';
 
 interface SafetyTimerProps {
   onTimerExpired: () => void;
+  contacts?: EmergencyContact[];
+  location?: LocationData;
+  preferences?: UserPreferences;
+  onTriggerSos?: () => void;
 }
 
-export const SafetyTimer: React.FC<SafetyTimerProps> = ({ onTimerExpired }) => {
+export const SafetyTimer: React.FC<SafetyTimerProps> = ({
+  onTimerExpired,
+  contacts = [],
+  location,
+  preferences,
+  onTriggerSos,
+}) => {
+  const [viewMode, setViewMode] = useState<'timer' | 'journey'>('timer');
   const [timerState, setTimerState] = useState<SafetyTimerState>(() => {
     return (
       storageService.getTimer() || {
@@ -62,13 +76,11 @@ export const SafetyTimer: React.FC<SafetyTimerProps> = ({ onTimerExpired }) => {
           emergencyService.playAudioBeacon(3);
           emergencyService.triggerVibration([500, 200, 500, 200, 1000]);
 
-          // Trigger browser notification if granted
-          if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-            new Notification('SafeHer: Safety Timer Expired!', {
-              body: 'Your journey timer has reached zero. Are you safe? Please check in or dispatch emergency SOS.',
-              icon: '/icons/icon-192.svg',
-            });
-          }
+          // Trigger native/browser notification
+          void nativeBridge.notify(
+            'SafeHer: Safety Timer Expired!',
+            'Your journey timer has reached zero. Are you safe? Please check in or dispatch emergency SOS.'
+          );
 
           onTimerExpired();
 
@@ -138,10 +150,10 @@ export const SafetyTimer: React.FC<SafetyTimerProps> = ({ onTimerExpired }) => {
             </Badge>
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold text-[#18181b]">
-            Safety Check-In Timer
+            {getTranslator(preferences?.language || 'en').pages.timerTitle}
           </h1>
           <p className="text-sm text-[#71717a] mt-0.5">
-            Set an estimated journey duration. If not checked in before countdown ends, safety alarms trigger.
+            {getTranslator(preferences?.language || 'en').pages.timerSubtitle}
           </p>
         </div>
 
@@ -156,6 +168,52 @@ export const SafetyTimer: React.FC<SafetyTimerProps> = ({ onTimerExpired }) => {
           </button>
         )}
       </div>
+
+      {/* Mode Switcher Tabs: Countdown Timer vs Personalized Safety Journey */}
+      <div className="cream-card p-2 inline-flex gap-2">
+        <button
+          type="button"
+          onClick={() => setViewMode('timer')}
+          className={`px-4 py-2 rounded-lg text-xs font-semibold transition ${
+            viewMode === 'timer'
+              ? 'bg-[#cb4b39] text-white'
+              : 'text-[#52525b] hover:bg-[#faf8f5]'
+          }`}
+        >
+          Quick Safety Timer
+        </button>
+        <button
+          type="button"
+          onClick={() => setViewMode('journey')}
+          className={`px-4 py-2 rounded-lg text-xs font-semibold transition ${
+            viewMode === 'journey'
+              ? 'bg-[#cb4b39] text-white'
+              : 'text-[#52525b] hover:bg-[#faf8f5]'
+          }`}
+        >
+          Personalized Safety Journey
+        </button>
+      </div>
+
+      {viewMode === 'journey' ? (
+        <SafetyJourneyCard
+          contacts={contacts.length > 0 ? contacts : storageService.getContacts()}
+          location={
+            location || {
+              latitude: null,
+              longitude: null,
+              accuracy: null,
+              timestamp: null,
+              mapUrl: '',
+              status: 'idle',
+              error: null,
+            }
+          }
+          preferences={preferences || storageService.getPreferences()}
+          onEscalateToSos={onTriggerSos || onTimerExpired}
+        />
+      ) : (
+        <>
 
       {/* Main Countdown Display Card */}
       <div className="cream-card p-8 sm:p-12 text-center flex flex-col items-center justify-center relative overflow-hidden">
@@ -263,6 +321,8 @@ export const SafetyTimer: React.FC<SafetyTimerProps> = ({ onTimerExpired }) => {
           </div>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 };

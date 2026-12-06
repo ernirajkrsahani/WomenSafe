@@ -6,6 +6,7 @@
     <title>SafeHer — Women Safety App with Shake-to-Trigger Functionality</title>
     <meta name="description" content="SafeHer: Women Safety App with Shake-to-Trigger Functionality. Configurable emergency guardians, device accelerometer shake detection, real-time location sharing, and rapid SOS alert workflow." />
     <meta name="theme-color" content="#faf8f5" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="SafeHer" />
@@ -13,29 +14,34 @@
     <meta name="copyright" content="© 2026 SafeHer. Developed by Er. Niraj Kumar Sahani. All Rights Reserved." />
     
     <!-- PWA Icons and Manifest -->
-    <link rel="icon" type="image/svg+xml" href="/icons/icon-192.svg" />
-    <link rel="apple-touch-icon" href="/icons/icon-192.svg" />
-    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="./icons/icon-192.svg" />
+    <link rel="apple-touch-icon" href="./icons/icon-192.svg" />
+    <link rel="manifest" href="./manifest.webmanifest" />
 
     <!-- Google Fonts: Space Grotesk & Space Mono -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
-
-    <!-- Leaflet CSS for OpenStreetMap display -->
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
   </head>
   <body class="bg-[#faf8f5] text-[#18181b] font-sans antialiased selection:bg-[#fcedeb] selection:text-[#cb4b39] min-h-screen">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
     <script>
-      // Register service worker if supported
-      if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
-        window.addEventListener('load', () => {
-          navigator.serviceWorker.register('/sw.js').catch((err) => {
-            console.warn('ServiceWorker registration skipped:', err);
+      // Register service worker on production web origins only; unregister inside Capacitor APK or localhost dev
+      const isCapacitor = Boolean(window.Capacitor);
+      const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+      if ('serviceWorker' in navigator) {
+        if (isCapacitor || isLocalhost) {
+          navigator.serviceWorker.getRegistrations().then((regs) => {
+            regs.forEach((reg) => reg.unregister());
+          }).catch(() => {});
+        } else if (window.location.protocol.startsWith('http')) {
+          window.addEventListener('load', () => {
+            navigator.serviceWorker.register('./sw.js').catch((err) => {
+              console.warn('ServiceWorker registration skipped:', err);
+            });
           });
-        });
+        }
       }
     </script>
   </body>

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   Send, 
   MessageSquare, 
@@ -13,8 +13,13 @@ import {
 } from 'lucide-react';
 import { EmergencyContact, LocationData, AlertRecord, UserPreferences } from '../types';
 import { Badge } from '../components/Badge';
+import { GuardianResponsePanel } from '../components/GuardianResponsePanel';
+import { IncidentTimeline } from '../components/IncidentTimeline';
 import { emergencyService } from '../services/emergency';
+import { guardianCoordinationService } from '../services/guardianCoordination';
 import { storageService } from '../services/storage';
+import { buildOfflineSosPacket, broadcastPeerSos } from '../services/peerRelay';
+import { getTranslator } from '../i18n/translations';
 
 interface SosAlertWorkflowProps {
   contacts: EmergencyContact[];
@@ -36,6 +41,57 @@ export const SosAlertWorkflow: React.FC<SosAlertWorkflowProps> = ({
   const [activeStep, setActiveStep] = useState<number>(1);
   const [lastActionStatus, setLastActionStatus] = useState<string | null>(null);
   const [isCloudRelaying, setIsCloudRelaying] = useState<boolean>(false);
+  const [latestAlert, setLatestAlert] = useState<AlertRecord | null>(() => {
+    const first = storageService.getAlerts()[0];
+    if (!first) return null;
+    return first.guardianResponses
+      ? first
+      : guardianCoordinationService.initializeAlertCoordination(
+          first,
+          contacts,
+          preferences.escalationIntervalSeconds || 60
+        );
+  });
+
+  useEffect(() => {
+    const first = storageService.getAlerts()[0];
+    if (!first) {
+      setLatestAlert(null);
+      return;
+    }
+    const coordinated = first.guardianResponses
+      ? first
+      : guardianCoordinationService.initializeAlertCoordination(
+          first,
+          contacts,
+          preferences.escalationIntervalSeconds || 60
+        );
+    if (!first.guardianResponses) {
+      storageService.updateAlert(coordinated);
+    }
+    setLatestAlert(coordinated);
+  }, [lastActionStatus, contacts, preferences.escalationIntervalSeconds]);
+
+  useEffect(() => {
+    if (
+      latestAlert &&
+      latestAlert.resolutionStatus !== 'resolved' &&
+      location.latitude != null &&
+      location.longitude != null
+    ) {
+      const updatedWithLoc = guardianCoordinationService.recordLocationUpdate(latestAlert, location);
+      if (updatedWithLoc !== latestAlert) {
+        storageService.updateAlert(updatedWithLoc);
+        setLatestAlert(updatedWithLoc);
+      }
+    }
+  }, [location.latitude, location.longitude, location.accuracy]);
+
+  const handleUpdateCoordinatedAlert = (updated: AlertRecord) => {
+    storageService.updateAlert(updated);
+    setLatestAlert(updated);
+    onAlertRecorded();
+  };
 
   // Prepare interpolated emergency message
   const preparedMessage = emergencyService.formatEmergencyMessage(
@@ -119,32 +175,35 @@ export const SosAlertWorkflow: React.FC<SosAlertWorkflowProps> = ({
     window.location.href = emergencyService.buildCallUrl(primaryGuardian.phone);
   };
 
-  // Action 4: Optional Cloud Backend Relay (Twilio / Serverless webhook)
+  // Action 4: Cloud Backend Relay (Node.js Twilio / Fast2SMS / Serverless webhook)
+  const resolvedRelayUrl = emergencyService.resolveRelayEndpoint(preferences.backendRelayUrl);
+
   const handleCloudRelay = async () => {
-    if (!preferences.backendRelayUrl) {
-      alert('No external backend relay URL configured. You can set one up in Settings, or use the direct SMS & Calling options below.');
+    if (!resolvedRelayUrl) {
+      alert('No external backend relay URL configured. You can set one up in Settings, or use the direct SMS & Calling options above.');
       return;
     }
 
     setIsCloudRelaying(true);
     try {
-      const response = await fetch(preferences.backendRelayUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: preparedMessage,
-          recipients: activeRecipients,
-          location: {
-            latitude: location.latitude,
-            longitude: location.longitude,
-            accuracy: location.accuracy,
-            mapUrl: location.mapUrl,
-          },
-          timestamp: new Date().toISOString(),
-        }),
+      const result = await emergencyService.dispatchBackendRelay({
+        endpoint: resolvedRelayUrl,
+        message: preparedMessage,
+        recipients: activeRecipients.map((c) => ({
+          name: c.name,
+          phone: c.phone,
+          isPrimary: c.isPrimary,
+        })),
+        location: {
+          latitude: location.latitude,
+          longitude: location.longitude,
+          accuracy: location.accuracy,
+          mapUrl: location.mapUrl,
+        },
+        isTest: false,
       });
 
-      if (response.ok) {
+      if (result.ok) {
         storageService.addAlert({
           timestamp: new Date().toISOString(),
           type: 'manual_sos',
@@ -160,16 +219,19 @@ export const SosAlertWorkflow: React.FC<SosAlertWorkflowProps> = ({
             phone: c.phone,
             isPrimary: c.isPrimary,
           })),
-          note: 'Confirmed transmitted via external cloud relay endpoint.',
+          providerReference: result.referenceId,
+          note: `Transmitted via ${result.provider || 'server'} relay (${result.sentCount ?? activeRecipients.length} sent).`,
         });
-        setLastActionStatus('Alert transmitted through external server relay!');
+        setLastActionStatus(
+          `Alert transmitted automatically via ${result.provider || 'server'} relay!`
+        );
+        setActiveStep(3);
         onAlertRecorded();
       } else {
-        throw new Error('Server relay responded with status ' + response.status);
+        setLastActionStatus(
+          result.error || 'Server relay unavailable. Use Open SMS App or Call Primary Guardian.'
+        );
       }
-    } catch (err: unknown) {
-      alert('Relay request failed. Falling back to native device SMS.');
-      console.error(err);
     } finally {
       setIsCloudRelaying(false);
     }
@@ -185,10 +247,10 @@ export const SosAlertWorkflow: React.FC<SosAlertWorkflowProps> = ({
           </Badge>
         </div>
         <h1 className="text-2xl sm:text-3xl font-bold text-[#18181b]">
-          SOS Alert Transmission Workflow
+          {getTranslator(preferences.language || 'en').pages.workflowTitle}
         </h1>
         <p className="text-sm text-[#71717a] mt-0.5">
-          Reviews verified GPS telemetry, formats multi-guardian emergency text, and executes device communication links.
+          {getTranslator(preferences.language || 'en').pages.workflowSubtitle}
         </p>
       </div>
 
@@ -357,8 +419,8 @@ export const SosAlertWorkflow: React.FC<SosAlertWorkflowProps> = ({
             <div>
               <span className="text-xs font-bold text-[#18181b]">Optional Cloud SMS Relay</span>
               <span className="text-[11px] text-[#71717a] block">
-                {preferences.backendRelayUrl
-                  ? `Configured: ${preferences.backendRelayUrl.slice(0, 30)}...`
+                {resolvedRelayUrl
+                  ? `Endpoint: ${resolvedRelayUrl.slice(0, 42)}${resolvedRelayUrl.length > 42 ? '...' : ''}`
                   : 'No server relay configured (using direct client SMS)'}
               </span>
             </div>
@@ -366,13 +428,53 @@ export const SosAlertWorkflow: React.FC<SosAlertWorkflowProps> = ({
 
           <button
             onClick={handleCloudRelay}
-            disabled={isCloudRelaying || !preferences.backendRelayUrl}
+            disabled={isCloudRelaying || !resolvedRelayUrl}
             className="cream-btn-secondary text-xs py-2 px-3 self-start sm:self-auto"
           >
-            {isCloudRelaying ? 'Relaying...' : 'Trigger Server Relay (Twilio/API)'}
+            {isCloudRelaying ? 'Relaying...' : 'Trigger Server Relay (Twilio/Fast2SMS)'}
+          </button>
+        </div>
+
+        {/* Offline Zero-Network Peer Beacon */}
+        <div className="mt-4 pt-4 border-t border-[#f3e8e6] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <span className="text-xs font-bold text-[#18181b]">Offline Peer / Bluetooth SOS Beacon</span>
+            <span className="text-[11px] text-[#71717a] block">
+              Use when cellular/internet signal is unavailable to broadcast an offline SOS packet.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={async () => {
+              const packet = buildOfflineSosPacket({
+                senderName: storageService.getUserProfile().name,
+                latitude: location.latitude,
+                longitude: location.longitude,
+                primaryPhone: primaryGuardian?.phone || '112',
+                message: preparedMessage,
+              });
+              const res = await broadcastPeerSos(packet);
+              setLastActionStatus(
+                `Offline Peer Beacon generated${res.bluetoothPrompted ? ' + Bluetooth scanned' : ''}: ${res.token.slice(0, 72)}...`
+              );
+            }}
+            className="cream-btn-secondary text-xs py-2 px-3 self-start sm:self-auto"
+          >
+            Broadcast Offline Beacon
           </button>
         </div>
       </div>
+
+      {/* Live Guardian Coordination & Incident Timeline */}
+      {latestAlert && (
+        <div className="space-y-6">
+          <GuardianResponsePanel
+            alert={latestAlert}
+            onUpdateAlert={handleUpdateCoordinatedAlert}
+          />
+          <IncidentTimeline alert={latestAlert} />
+        </div>
+      )}
 
       {/* Transparency Note */}
       <div className="p-4 rounded-[14px] bg-[#faf8f5] border border-[#f3e8e6] text-xs text-[#52525b] flex items-start gap-3">

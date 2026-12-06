@@ -1,5 +1,20 @@
 // SafeHer Application Types
 
+export type GuardianResponsibility =
+  | 'call_user'
+  | 'track_location'
+  | 'contact_police'
+  | 'come_to_location'
+  | 'backup_coordinator';
+
+export type GuardianResponseAction = 'coming' | 'call_me' | 'need_more_help';
+
+export type GuardianDeliveryStatus = 'queued' | 'delivered' | 'failed';
+
+export type GuardianAssignmentStatus = 'assigned' | 'accepted' | 'completed' | 'reassigned';
+
+export type EscalationTier = 1 | 2 | 3;
+
 export interface EmergencyContact {
   id: string;
   name: string;
@@ -7,6 +22,8 @@ export interface EmergencyContact {
   relationship: string;
   isPrimary: boolean;
   notifyOnSos: boolean;
+  priorityTier?: EscalationTier;
+  defaultDuty?: GuardianResponsibility;
   createdAt: string;
 }
 
@@ -45,10 +62,66 @@ export type AlertStatus =
   | 'tested';
 
 export interface AlertContactSummary {
+  contactId?: string;
   name: string;
   phone: string;
   isPrimary: boolean;
+  priorityTier?: EscalationTier;
 }
+
+export interface GuardianResponseRecord {
+  guardianId: string;
+  guardianName: string;
+  guardianPhone: string;
+  priorityTier: EscalationTier;
+  deliveryStatus: GuardianDeliveryStatus;
+  deliveredAt?: string;
+  acknowledgedAt?: string;
+  responseAction?: GuardianResponseAction;
+  note?: string;
+}
+
+export interface GuardianAssignmentRecord {
+  id: string;
+  guardianId: string;
+  guardianName: string;
+  responsibility: GuardianResponsibility;
+  status: GuardianAssignmentStatus;
+  assignedAt: string;
+  acceptedAt?: string;
+  completedAt?: string;
+}
+
+export interface EscalationStepLog {
+  id: string;
+  tier: EscalationTier;
+  triggeredAt: string;
+  reason: 'initial_dispatch' | 'timeout_unacknowledged' | 'guardian_need_more_help' | 'manual_escalation';
+  notifiedGuardians: string[];
+  status: 'active' | 'acknowledged' | 'halted_by_acceptance';
+}
+
+export type IncidentEventType =
+  | 'sos_triggered'
+  | 'location_updated'
+  | 'guardian_notified'
+  | 'guardian_responded'
+  | 'duty_assigned'
+  | 'duty_status_changed'
+  | 'escalated'
+  | 'escalation_halted'
+  | 'resolved';
+
+export interface IncidentTimelineEvent {
+  id: string;
+  timestamp: string;
+  type: IncidentEventType;
+  title: string;
+  detail: string;
+  actor?: string;
+}
+
+export type IncidentResolutionStatus = 'active' | 'monitoring' | 'resolved';
 
 export interface AlertRecord {
   id: string;
@@ -64,6 +137,28 @@ export interface AlertRecord {
   recipients: AlertContactSummary[];
   providerReference?: string;
   note?: string;
+  trackingSessionId?: string;
+  trackingUrl?: string;
+  respondUrl?: string;
+  audioEvidenceDataUrl?: string;
+  audioEvidenceDurationSeconds?: number;
+  photoEvidenceDataUrl?: string;
+  guardianResponses?: GuardianResponseRecord[];
+  assignedResponsibilities?: GuardianAssignmentRecord[];
+  escalationHistory?: EscalationStepLog[];
+  timelineEvents?: IncidentTimelineEvent[];
+  resolutionStatus?: IncidentResolutionStatus;
+  resolvedAt?: string;
+  resolutionNote?: string;
+  escalationTimeoutSeconds?: number;
+  activeEscalationTier?: EscalationTier;
+  lastKnownLocation?: {
+    latitude: number;
+    longitude: number;
+    accuracy: number | null;
+    mapUrl: string | null;
+    updatedAt: string;
+  };
 }
 
 export interface SafetyTimerState {
@@ -73,6 +168,52 @@ export interface SafetyTimerState {
   isPaused: boolean;
   destination: string;
   startedAt: string | null;
+}
+
+export type SafetyJourneyStatus =
+  | 'in_progress'
+  | 'safe_arrival'
+  | 'missed_checkin'
+  | 'cancelled'
+  | 'escalated';
+
+export interface SafetyJourneyState {
+  id: string;
+  startLocation: string;
+  startCoords?: { latitude: number; longitude: number } | null;
+  destination: string;
+  destinationCoords?: { latitude: number; longitude: number } | null;
+  startedAt: string;
+  expectedArrivalTime: string;
+  durationMinutes: number;
+  checkInIntervalMinutes: number;
+  nextCheckInTime: string;
+  selectedGuardianIds: string[];
+  status: SafetyJourneyStatus;
+  checkInCount: number;
+  lastCheckInAt?: string;
+  missedCheckInGraceSecondsRemaining?: number;
+  nonEmergencyAlertSent?: boolean;
+  rideType?: 'cab' | 'auto' | 'bus' | 'walk' | 'other';
+  vehicleNumber?: string;
+  driverName?: string;
+  driverPhone?: string;
+  lastKnownPoint?: { latitude: number; longitude: number } | null;
+  lastMovedAt?: number;
+  deviationAlertSent?: boolean;
+  inactivityAlertSent?: boolean;
+}
+
+export type DangerZoneCategory = 'dark_spot' | 'harassment' | 'isolated' | 'safe_hub';
+
+export interface DangerZoneReport {
+  id: string;
+  label: string;
+  category: DangerZoneCategory;
+  latitude: number;
+  longitude: number;
+  note: string;
+  reportedAt: string;
 }
 
 export interface UserPreferences {
@@ -85,6 +226,26 @@ export interface UserPreferences {
   messageTemplate: string;
   primaryGuardianId: string | null;
   backendRelayUrl?: string;
+  escalationIntervalSeconds?: number;
+  journeyCheckInIntervalMinutes?: number;
+  silentSosMode?: boolean;
+  evidenceCaptureEnabled?: boolean;
+  photoEvidenceEnabled?: boolean;
+  duressPinEnabled?: boolean;
+  realCancelPin?: string;
+  duressPanicPin?: string;
+  voiceTriggerEnabled?: boolean;
+  voiceSafeWord?: string;
+  lowBatteryAlertEnabled?: boolean;
+  lowBatteryThresholdPercent?: number;
+  stealthDisguiseEnabled?: boolean;
+  strobeFlashEnabled?: boolean;
+  whistleAlarmEnabled?: boolean;
+  voiceCallEnabled?: boolean;
+  earbudsTriggerEnabled?: boolean;
+  screamDetectionEnabled?: boolean;
+  wakeLockEnabled?: boolean;
+  language?: 'en' | 'hi';
 }
 
 export type MotionSupportStatus = 
@@ -103,4 +264,6 @@ export type ActiveTab =
   | 'timer' 
   | 'history' 
   | 'settings' 
-  | 'privacy';
+  | 'privacy'
+  | 'presentation'
+  | 'showcase';

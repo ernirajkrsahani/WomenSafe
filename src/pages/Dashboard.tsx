@@ -1,20 +1,26 @@
 import React from 'react';
-import { 
-  ShieldAlert, 
-  MapPin, 
-  PhoneCall, 
-  Share2, 
-  Clock, 
-  Vibrate, 
-  Users, 
-  ChevronRight, 
+import {
+  ShieldAlert,
+  MapPin,
+  PhoneCall,
+  Share2,
+  Clock,
+  Vibrate,
+  Users,
+  ChevronRight,
   Activity,
   AlertTriangle,
   RefreshCw,
-  Sparkles
+  Sparkles,
+  VolumeX,
+  HeartPulse,
+  Calculator,
+  Presentation
 } from 'lucide-react';
 import { EmergencyContact, LocationData, AlertRecord, SafetyTimerState, MotionSupportStatus } from '../types';
 import { Badge } from '../components/Badge';
+import { DummyContactWarning } from '../components/DummyContactWarning';
+import { AppLanguage, getTranslator } from '../i18n/translations';
 import { emergencyService } from '../services/emergency';
 
 interface DashboardProps {
@@ -25,10 +31,16 @@ interface DashboardProps {
   motionStatus: MotionSupportStatus;
   currentMagnitude: number;
   sensitivity: number;
+  silentSosMode?: boolean;
+  language?: AppLanguage;
   onTriggerSos: () => void;
   onRequestLocation: () => void;
   onSimulateShake: () => void;
-  onNavigate: (tab: 'sos' | 'contacts' | 'location' | 'workflow' | 'timer' | 'history' | 'settings') => void;
+  onOpenFakeCall?: () => void;
+  onToggleSilentMode?: () => void;
+  onOpenMedicalId?: () => void;
+  onOpenStealthCover?: () => void;
+  onNavigate: (tab: 'sos' | 'contacts' | 'location' | 'workflow' | 'timer' | 'history' | 'settings' | 'presentation' | 'showcase') => void;
 }
 
 export const Dashboard: React.FC<DashboardProps> = ({
@@ -39,11 +51,18 @@ export const Dashboard: React.FC<DashboardProps> = ({
   motionStatus,
   currentMagnitude,
   sensitivity,
+  silentSosMode = false,
+  language = 'en',
   onTriggerSos,
   onRequestLocation,
   onSimulateShake,
+  onOpenFakeCall,
+  onToggleSilentMode,
+  onOpenMedicalId,
+  onOpenStealthCover,
   onNavigate,
 }) => {
+  const t = getTranslator(language);
   const primaryGuardian = contacts.find((c) => c.isPrimary) || contacts[0];
   const activeGuardians = contacts.filter((c) => c.notifyOnSos);
 
@@ -82,7 +101,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </h1>
 
             <p className="text-xs sm:text-sm font-semibold text-[#cb4b39] font-mono">
-              Your Safety. One Shake Away.
+              {t.tagline}
             </p>
 
             <p className="text-xs sm:text-sm text-[#71717a] leading-relaxed">
@@ -97,7 +116,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               className="w-full sm:w-auto px-7 py-4 bg-[#cb4b39] hover:bg-[#b33d2c] text-white font-bold text-base sm:text-lg rounded-[14px] shadow-md transition-all active:scale-[0.98] flex items-center justify-center gap-3 sos-pulse"
             >
               <ShieldAlert className="w-6 h-6" />
-              <span>EMERGENCY SOS</span>
+              <span>{t.emergencySos}</span>
             </button>
             <span className="text-[11px] font-mono text-[#71717a] mt-2">
               5-second cancel countdown buffer
@@ -105,6 +124,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Warning if active SOS guardians still use placeholder demo numbers */}
+      <DummyContactWarning
+        contacts={contacts}
+        language={language}
+        onManageContacts={() => onNavigate('contacts')}
+      />
 
       {/* Grid Section: System Telemetry & Sensors */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
@@ -135,13 +161,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <span className="text-[#71717a]">Live Magnitude:</span>
               <span className="font-semibold text-[#cb4b39]">{currentMagnitude} m/s²</span>
             </div>
-
-            <button
-              onClick={onSimulateShake}
-              className="w-full mt-2 cream-btn-secondary text-xs py-2"
-            >
-              Simulate Shake (Desktop Test)
-            </button>
           </div>
         </div>
 
@@ -228,7 +247,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <span className="text-xs text-[#71717a] font-mono">ONE-TAP HOTLINES</span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           <button
             onClick={handleQuickCall}
             className="cream-btn-secondary py-3 px-4 justify-start text-sm hover:border-[#cb4b39]/30"
@@ -271,7 +290,63 @@ export const Dashboard: React.FC<DashboardProps> = ({
               </div>
             </div>
           </button>
+
+          {onOpenFakeCall && (
+            <button
+              onClick={onOpenFakeCall}
+              className="cream-btn-secondary py-3 px-4 justify-start text-sm hover:border-[#cb4b39]/30"
+            >
+              <div className="w-8 h-8 rounded-[10px] bg-[#fcedeb] text-[#cb4b39] flex items-center justify-center">
+                <PhoneCall className="w-4 h-4" />
+              </div>
+              <div className="text-left">
+                <div className="font-semibold text-[#18181b]">{t.fakeCall}</div>
+                <div className="text-[11px] text-[#71717a]">Escape Ringtone</div>
+              </div>
+            </button>
+          )}
+
+          {onToggleSilentMode && (
+            <button
+              onClick={onToggleSilentMode}
+              className={`cream-btn-secondary py-3 px-4 justify-start text-sm ${silentSosMode ? 'border-[#cb4b39] bg-[#fcedeb]/40' : 'hover:border-[#cb4b39]/30'
+                }`}
+            >
+              <div className="w-8 h-8 rounded-[10px] bg-[#fcedeb] text-[#cb4b39] flex items-center justify-center">
+                <VolumeX className="w-4 h-4" />
+              </div>
+              <div className="text-left">
+                <div className="font-semibold text-[#18181b]">{t.silentMode}</div>
+                <div className="text-[11px] text-[#71717a]">
+                  {silentSosMode ? 'ON (No Siren)' : 'OFF (Siren Active)'}
+                </div>
+              </div>
+            </button>
+          )}
         </div>
+
+        {(onOpenMedicalId || onOpenStealthCover) && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+            {onOpenMedicalId && (
+              <button
+                onClick={onOpenMedicalId}
+                className="cream-btn-secondary py-2.5 px-4 justify-start text-xs hover:border-[#cb4b39]/30"
+              >
+                <HeartPulse className="w-4 h-4 text-[#cb4b39]" />
+                <span>Emergency Medical &amp; Blood Group ID</span>
+              </button>
+            )}
+            {onOpenStealthCover && (
+              <button
+                onClick={onOpenStealthCover}
+                className="cream-btn-secondary py-2.5 px-4 justify-start text-xs hover:border-[#cb4b39]/30"
+              >
+                <Calculator className="w-4 h-4 text-[#cb4b39]" />
+                <span>Stealth Calculator Cover (911= for SOS)</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Two Column Layout: Recent Alerts + Indian Helplines Directory */}
@@ -369,6 +444,44 @@ export const Dashboard: React.FC<DashboardProps> = ({
               </a>
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* Bottom Presentation & Visual Showcase Launch Banner */}
+      <div className="cream-card p-6 bg-gradient-to-r from-[#0f172a] to-[#1e293b] text-white flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <div className="w-11 h-11 rounded-xl bg-[#cb4b39] text-white flex items-center justify-center flex-shrink-0">
+            <Sparkles className="w-5 h-5" />
+          </div>
+          <div>
+            <div className="text-xs font-mono uppercase text-[#fca5a5] font-bold">
+              Presentation &amp; Visual Walkthrough
+            </div>
+            <h2 className="text-base sm:text-lg font-bold text-white">
+              Visual Feature Showcase &amp; VGU Report PPT
+            </h2>
+            <p className="text-xs text-zinc-300 mt-0.5">
+              Open Visual Showcase for animated UI previews of all 37+ features, or Report PPT for the 11-slide VGU deck.
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2.5 flex-shrink-0">
+          <button
+            type="button"
+            onClick={() => onNavigate('showcase')}
+            className="px-4 py-2.5 rounded-[12px] bg-[#cb4b39] hover:bg-[#b33d2c] text-white text-xs font-bold flex items-center gap-2"
+          >
+            <Sparkles className="w-4 h-4" />
+            <span>Open Visual Showcase</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('presentation')}
+            className="px-4 py-2.5 rounded-[12px] bg-white/10 hover:bg-white/20 text-white border border-white/20 text-xs font-bold flex items-center gap-2"
+          >
+            <Presentation className="w-4 h-4" />
+            <span>Open Report PPT</span>
+          </button>
         </div>
       </div>
     </div>

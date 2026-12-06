@@ -1,6 +1,40 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { LocationData, LocationPermissionStatus } from '../types';
 import { emergencyService } from '../services/emergency';
+import { nativeBridge } from '../services/nativeBridge';
+
+function mapLocationError(err: unknown): {
+  status: LocationPermissionStatus;
+  errorMessage: string;
+} {
+  if (typeof err === 'object' && err !== null && 'code' in err) {
+    const code = (err as { code: number }).code;
+    if (code === 1) {
+      return {
+        status: 'denied',
+        errorMessage: 'Location permission was denied. Please allow location access in device/browser settings.',
+      };
+    }
+    if (code === 2) {
+      return {
+        status: 'unavailable',
+        errorMessage: 'Location information is temporarily unavailable from device GPS/network.',
+      };
+    }
+    if (code === 3) {
+      return {
+        status: 'timeout',
+        errorMessage: 'Location request timed out. Please retry with GPS enabled.',
+      };
+    }
+  }
+
+  const message = err instanceof Error ? err.message : 'Failed to obtain device location.';
+  if (/denied|permission/i.test(message)) {
+    return { status: 'denied', errorMessage: message };
+  }
+  return { status: 'unavailable', errorMessage: message };
+}
 
 export function useLocation() {
   const [location, setLocation] = useState<LocationData>({
@@ -14,145 +48,111 @@ export function useLocation() {
   });
 
   const [isWatching, setIsWatching] = useState<boolean>(false);
+  const watchCleanupRef = useRef<(() => void) | null>(null);
 
-  // Check initial permission state if Permissions API is supported
-  useEffect(() => {
-    if (typeof navigator !== 'undefined' && navigator.permissions && navigator.permissions.query) {
-      navigator.permissions.query({ name: 'geolocation' as PermissionName }).then((res) => {
-        if (res.state === 'granted') {
-          requestLocation(false);
-        } else if (res.state === 'denied') {
-          setLocation((prev) => ({
-            ...prev,
-            status: 'denied',
-            error: 'Location access is blocked by browser permissions.',
-          }));
-        } else {
-          setLocation((prev) => ({ ...prev, status: 'prompt' }));
-        }
-      }).catch(() => {
-        // Permissions query not supported or errored
-        setLocation((prev) => ({ ...prev, status: 'prompt' }));
-      });
-    } else {
-      setLocation((prev) => ({ ...prev, status: 'prompt' }));
+  const requestLocation = useCallback(async (highAccuracy = true): Promise<LocationData> => {
+    setLocation((prev) => ({ ...prev, status: 'requesting', error: null }));
+
+    try {
+      const pos = await nativeBridge.getCurrentPosition(highAccuracy);
+      const mapUrl = emergencyService.buildGoogleMapsUrl(pos.latitude, pos.longitude);
+      const successData: LocationData = {
+        latitude: pos.latitude,
+        longitude: pos.longitude,
+        accuracy: pos.accuracy,
+        timestamp: pos.timestamp,
+        mapUrl,
+        status: 'granted',
+        error: null,
+      };
+      setLocation(successData);
+      return successData;
+    } catch (err) {
+      const { status, errorMessage } = mapLocationError(err);
+      const failData: LocationData = {
+        latitude: null,
+        longitude: null,
+        accuracy: null,
+        timestamp: null,
+        mapUrl: '',
+        status,
+        error: errorMessage,
+      };
+      setLocation(failData);
+      return failData;
     }
   }, []);
 
-  const requestLocation = useCallback((highAccuracy = true): Promise<LocationData> => {
-    return new Promise((resolve) => {
-      if (typeof navigator === 'undefined' || !navigator.geolocation) {
-        const errorData: LocationData = {
-          latitude: null,
-          longitude: null,
-          accuracy: null,
-          timestamp: null,
-          mapUrl: '',
-          status: 'unavailable',
-          error: 'Geolocation is not supported by your browser or device.',
-        };
-        setLocation(errorData);
-        resolve(errorData);
-        return;
+  // Check initial permission state
+  useEffect(() => {
+    let active = true;
+    void nativeBridge.ensureLocationPermission().then((perm) => {
+      if (!active) return;
+      if (perm === 'granted') {
+        void requestLocation(false);
+      } else if (perm === 'denied') {
+        setLocation((prev) => ({
+          ...prev,
+          status: 'denied',
+          error: 'Location access is blocked by permissions.',
+        }));
+      } else {
+        setLocation((prev) => ({ ...prev, status: 'prompt' }));
       }
+    });
+    return () => {
+      active = false;
+    };
+  }, [requestLocation]);
 
-      setLocation((prev) => ({ ...prev, status: 'requesting', error: null }));
+  const stopWatch = useCallback(() => {
+    if (watchCleanupRef.current) {
+      watchCleanupRef.current();
+      watchCleanupRef.current = null;
+    }
+    setIsWatching(false);
+  }, []);
 
-      navigator.geolocation.getCurrentPosition(
-        (position) => {
-          const { latitude, longitude, accuracy } = position.coords;
-          const mapUrl = emergencyService.buildGoogleMapsUrl(latitude, longitude);
-          const successData: LocationData = {
-            latitude,
-            longitude,
-            accuracy,
-            timestamp: position.timestamp,
+  // Toggle continuous watch mode cleanly
+  const startWatch = useCallback(() => {
+    if (watchCleanupRef.current) {
+      stopWatch();
+      return;
+    }
+
+    setIsWatching(true);
+    void nativeBridge
+      .watchPosition(
+        (pos) => {
+          const mapUrl = emergencyService.buildGoogleMapsUrl(pos.latitude, pos.longitude);
+          setLocation({
+            latitude: pos.latitude,
+            longitude: pos.longitude,
+            accuracy: pos.accuracy,
+            timestamp: pos.timestamp,
             mapUrl,
             status: 'granted',
             error: null,
-          };
-          setLocation(successData);
-          resolve(successData);
+          });
         },
         (err) => {
-          let status: LocationPermissionStatus = 'unavailable';
-          let errorMessage = 'Failed to obtain device location.';
-
-          switch (err.code) {
-            case err.PERMISSION_DENIED:
-              status = 'denied';
-              errorMessage = 'Location permission was denied. Please allow location in your browser settings.';
-              break;
-            case err.POSITION_UNAVAILABLE:
-              status = 'unavailable';
-              errorMessage = 'Location information is temporarily unavailable from your device GPS/network.';
-              break;
-            case err.TIMEOUT:
-              status = 'timeout';
-              errorMessage = 'Location request timed out. Retrying with standard accuracy...';
-              break;
+          const { status, errorMessage } = mapLocationError(err);
+          if (status === 'denied') {
+            setLocation((prev) => ({ ...prev, status: 'denied', error: errorMessage }));
+            stopWatch();
           }
-
-          const failData: LocationData = {
-            latitude: null,
-            longitude: null,
-            accuracy: null,
-            timestamp: null,
-            mapUrl: '',
-            status,
-            error: errorMessage,
-          };
-          setLocation(failData);
-          resolve(failData);
-        },
-        {
-          enableHighAccuracy: highAccuracy,
-          timeout: 12000,
-          maximumAge: 5000,
         }
-      );
-    });
-  }, []);
+      )
+      .then((cleanup) => {
+        watchCleanupRef.current = cleanup;
+      });
+  }, [stopWatch]);
 
-  // Continuous watch mode
-  const startWatch = useCallback(() => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) return;
-    setIsWatching(true);
-
-    const watchId = navigator.geolocation.watchPosition(
-      (position) => {
-        const { latitude, longitude, accuracy } = position.coords;
-        const mapUrl = emergencyService.buildGoogleMapsUrl(latitude, longitude);
-        setLocation({
-          latitude,
-          longitude,
-          accuracy,
-          timestamp: position.timestamp,
-          mapUrl,
-          status: 'granted',
-          error: null,
-        });
-      },
-      (err) => {
-        if (err.code === err.PERMISSION_DENIED) {
-          setLocation((prev) => ({
-            ...prev,
-            status: 'denied',
-            error: 'Location permission denied.',
-          }));
-          setIsWatching(false);
-        }
-      },
-      {
-        enableHighAccuracy: true,
-        timeout: 15000,
-        maximumAge: 3000,
-      }
-    );
-
+  useEffect(() => {
     return () => {
-      navigator.geolocation.clearWatch(watchId);
-      setIsWatching(false);
+      if (watchCleanupRef.current) {
+        watchCleanupRef.current();
+      }
     };
   }, []);
 
@@ -161,5 +161,6 @@ export function useLocation() {
     isWatching,
     requestLocation,
     startWatch,
+    stopWatch,
   };
 }

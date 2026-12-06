@@ -7,21 +7,32 @@ import {
   CheckCircle, 
   RotateCcw,
   Sparkles,
-  Smartphone
+  Smartphone,
+  VolumeX,
+  PhoneCall,
+  Mic,
+  Flashlight
 } from 'lucide-react';
 import { Badge } from '../components/Badge';
 import { MotionSupportStatus, UserPreferences } from '../types';
 import { emergencyService } from '../services/emergency';
+import { getTranslator } from '../i18n/translations';
 
 interface EmergencySosProps {
   preferences: UserPreferences;
   motionStatus: MotionSupportStatus;
   currentMagnitude: number;
   lastShakeTime: number | null;
+  voiceStatus?: string;
+  earbudsStatus?: string;
+  screamStatus?: string;
+  isWakeLocked?: boolean;
   onUpdatePreferences: (updated: Partial<UserPreferences>) => void;
   onRequestMotionPermission: () => Promise<boolean>;
   onTriggerSos: (isTest: boolean) => void;
   onSimulateShake: () => void;
+  onOpenFakeCall?: () => void;
+  onOpenDisguise?: () => void;
 }
 
 export const EmergencySos: React.FC<EmergencySosProps> = ({
@@ -29,11 +40,18 @@ export const EmergencySos: React.FC<EmergencySosProps> = ({
   motionStatus,
   currentMagnitude,
   lastShakeTime,
+  voiceStatus = 'idle',
+  earbudsStatus = 'idle',
+  screamStatus = 'idle',
+  isWakeLocked = false,
   onUpdatePreferences,
   onRequestMotionPermission,
   onTriggerSos,
   onSimulateShake,
+  onOpenFakeCall,
+  onOpenDisguise,
 }) => {
+  const t = getTranslator(preferences.language || 'en');
   const [isTestMode, setIsTestMode] = useState<boolean>(true);
   const [isPlayingAudioTest, setIsPlayingAudioTest] = useState<boolean>(false);
 
@@ -61,10 +79,10 @@ export const EmergencySos: React.FC<EmergencySosProps> = ({
             </Badge>
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold text-[#18181b]">
-            Emergency Trigger &amp; Gesture Hub
+            {t.pages.sosTitle}
           </h1>
           <p className="text-sm text-[#71717a] mt-0.5">
-            Manual emergency dispatch and hardware shake-sensor controls.
+            {t.pages.sosSubtitle}
           </p>
         </div>
 
@@ -209,7 +227,7 @@ export const EmergencySos: React.FC<EmergencySosProps> = ({
               className="cream-btn-secondary text-xs flex-1 py-2.5"
             >
               <Smartphone className="w-3.5 h-3.5 text-[#cb4b39]" />
-              <span>Simulate Hardware Shake Gesture</span>
+              <span>Test Shake Trigger (Preview)</span>
             </button>
 
             <button
@@ -264,7 +282,83 @@ export const EmergencySos: React.FC<EmergencySosProps> = ({
               Test Haptics
             </button>
           </div>
+
+          <div className="p-4 rounded-[12px] border border-[#f3e8e6] bg-[#faf8f5] flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <VolumeX className="w-4 h-4 text-[#cb4b39]" />
+              <div>
+                <div className="font-semibold text-xs text-[#18181b]">Silent / Discreet SOS</div>
+                <div className="text-[11px] text-[#71717a]">No siren or vibration during alert</div>
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              aria-label="Toggle Silent Discreet SOS"
+              checked={Boolean(preferences.silentSosMode)}
+              onChange={(e) => onUpdatePreferences({ silentSosMode: e.target.checked })}
+              className="w-4 h-4 accent-[#cb4b39] cursor-pointer"
+            />
+          </div>
+
+          <div className="p-4 rounded-[12px] border border-[#f3e8e6] bg-[#faf8f5] flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <Mic className="w-4 h-4 text-[#cb4b39]" />
+              <div>
+                <div className="font-semibold text-xs text-[#18181b]">Ambient Audio Evidence</div>
+                <div className="text-[11px] text-[#71717a]">Record 10s audio on real SOS</div>
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              aria-label="Toggle Ambient Audio Evidence"
+              checked={preferences.evidenceCaptureEnabled !== false}
+              onChange={(e) => onUpdatePreferences({ evidenceCaptureEnabled: e.target.checked })}
+              className="w-4 h-4 accent-[#cb4b39] cursor-pointer"
+            />
+          </div>
         </div>
+
+        {onOpenFakeCall && (
+          <div className="mt-4 pt-4 border-t border-[#f3e8e6] flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="font-semibold text-xs text-[#18181b]">
+                Self-Defense Whistle, Strobe, Voice ({voiceStatus.toUpperCase()}), Earbuds ({earbudsStatus.toUpperCase()}), Scream ({screamStatus.toUpperCase()}) {isWakeLocked ? '• WAKE LOCKED' : ''}
+              </div>
+              <div className="text-[11px] text-[#71717a]">
+                Trigger attention whistle, flashlight strobe, fake call, or calculator cover
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                onClick={() => {
+                  emergencyService.playDistressWhistle(3);
+                }}
+                className="cream-btn-secondary text-xs py-2 px-3"
+              >
+                <Volume2 className="w-3.5 h-3.5 text-[#cb4b39]" />
+                <span>Whistle</span>
+              </button>
+              <button
+                onClick={() => {
+                  void emergencyService.startTorchStrobe(4);
+                }}
+                className="cream-btn-secondary text-xs py-2 px-3"
+              >
+                <Flashlight className="w-3.5 h-3.5 text-[#cb4b39]" />
+                <span>Strobe</span>
+              </button>
+              <button onClick={onOpenFakeCall} className="cream-btn-secondary text-xs py-2 px-3">
+                <PhoneCall className="w-3.5 h-3.5 text-[#cb4b39]" />
+                <span>Fake Call</span>
+              </button>
+              {onOpenDisguise && (
+                <button onClick={onOpenDisguise} className="cream-btn-secondary text-xs py-2 px-3">
+                  <span>Stealth Cover</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
